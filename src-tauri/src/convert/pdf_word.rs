@@ -588,7 +588,8 @@ fn ocr_page(_page: &PdfPage) -> Result<(Vec<Word>, Vec<Seg>, Vec<Seg>)> {
 }
 
 /// Long dark straight runs in a scan are table borders. `sx`/`sy` convert
-/// pixels to points.
+/// pixels to points. (Used by OCR, which is macOS-only for now.)
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn image_rules(gray: &image::GrayImage, sx: f32, sy: f32) -> (Vec<Seg>, Vec<Seg>) {
     let (w, h) = (gray.width() as usize, gray.height() as usize);
     let dark = |x: usize, y: usize| gray.get_pixel(x as u32, y as u32)[0] < 140;
@@ -634,6 +635,7 @@ fn image_rules(gray: &image::GrayImage, sx: f32, sy: f32) -> (Vec<Seg>, Vec<Seg>
 }
 
 /// A 3-pixel-thick line shows up as 3 neighbouring runs; keep one.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn merge_thick(mut segs: Vec<Seg>) -> Vec<Seg> {
     segs.sort_by(|a, b| a.a.total_cmp(&b.a).then(a.b0.total_cmp(&b.b0)));
     let mut out: Vec<Seg> = Vec::new();

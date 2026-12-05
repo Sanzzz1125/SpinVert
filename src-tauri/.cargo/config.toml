@@ -1,0 +1,5 @@
+# Visual Studio 18+ compiles C as pre-C11 by default; libdeflate (used by the
+# PNG optimiser) needs C11 atomics. Applies to local Windows builds and CI.
+[env]
+CFLAGS_x86_64_pc_windows_msvc = "/std:c11"
+CFLAGS_aarch64_pc_windows_msvc = "/std:c11"
