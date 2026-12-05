@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "app.spinvert.desktop",
   "build": {
-    "beforeDevCommand": "node scripts/fetch-pdfium.mjs && npm run dev",
+    "beforeDevCommand": "node scripts/fetch-pdfium.mjs && node scripts/fetch-ffmpeg.mjs && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/fetch-pdfium.mjs && npm run build",
+    "beforeBuildCommand": "node scripts/fetch-pdfium.mjs && node scripts/fetch-ffmpeg.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -56,6 +56,9 @@
     },
     "resources": {
       "resources/pdfium/": "pdfium/"
-    }
+    },
+    "externalBin": [
+      "binaries/ffmpeg"
+    ]
   }
 }

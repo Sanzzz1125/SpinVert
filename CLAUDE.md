@@ -83,7 +83,7 @@ Ring gallery for visual review: http://localhost:1420/src/debug/gallery.html
 1 Ring menu + drag-drop hit-testing                         <- done
 2 Rust pipeline + image formats + PDF                       <- done
 3 Office and data via LibreOffice/calamine                  <- done
-4 Video/audio via ffmpeg sidecar
+4 Video/audio via ffmpeg sidecar                           <- done (live ffmpeg test pending: cargo test -- --ignored)
 5 Alt compress ring with live estimates
 6 Transcribe (Whisper)
 7 AI upscale + remove BG (models on demand)

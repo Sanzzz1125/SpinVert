@@ -67,7 +67,6 @@ pub fn quiet(cmd: &mut Command) -> &mut Command {
 }
 
 #[derive(Debug)]
-#[allow(dead_code)] // read by the media module (Phase 4)
 pub struct Finished {
     pub stdout: String,
     pub stderr: String,

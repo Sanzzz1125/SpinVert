@@ -1,4 +1,9 @@
 fn main() {
+    // Lets the media module find the dev copy of the ffmpeg sidecar.
+    println!(
+        "cargo:rustc-env=TARGET_TRIPLE={}",
+        std::env::var("TARGET").expect("cargo sets TARGET")
+    );
     // Declare app commands so each window must be granted them explicitly
     // in capabilities/*.json (deny by default).
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(

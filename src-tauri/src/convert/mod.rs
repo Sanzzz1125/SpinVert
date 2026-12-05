@@ -9,6 +9,7 @@ pub mod data;
 pub mod docs;
 pub mod image;
 pub mod kind;
+pub mod media;
 pub mod office;
 pub mod output;
 pub mod pdf;
@@ -148,7 +149,16 @@ pub fn run_batch(paths: &[PathBuf], format: &str, send: &(dyn Fn(Progress) + Syn
             let single = paths.len() == 1;
             let total = paths.len() as u32;
             let done = AtomicU32::new(0);
-            let results = pool::par_map(paths, pool::workers(paths.len()), |path| {
+            // ffmpeg is multi-threaded already: two at a time keeps the Mac responsive.
+            let media = paths
+                .iter()
+                .any(|p| matches!(kind::of(p), Kind::Video | Kind::Audio));
+            let workers = if media {
+                pool::workers(paths.len()).min(2)
+            } else {
+                pool::workers(paths.len())
+            };
+            let results = pool::par_map(paths, workers, |path| {
                 let inner = |d, t, u| {
                     if single {
                         reporter.report(d, t, u);
@@ -209,6 +219,8 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
     };
 
     match (kind, target) {
+        // ---- video and audio (ffmpeg)
+        (Kind::Video | Kind::Audio, t) if media::is_target(t) => media::convert(input, t, progress),
         // ---- photos
         (Kind::Image, t) if image::is_target(t) => {
             let img = image::open(input)?;
