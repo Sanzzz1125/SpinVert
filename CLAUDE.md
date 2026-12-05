@@ -82,7 +82,7 @@ Ring gallery for visual review: http://localhost:1420/src/debug/gallery.html
 0 Shell: glass circle, tray, shortcut, click-through        <- done
 1 Ring menu + drag-drop hit-testing                         <- done
 2 Rust pipeline + image formats + PDF                       <- done
-3 Office and data via LibreOffice/calamine
+3 Office and data via LibreOffice/calamine                  <- done
 4 Video/audio via ffmpeg sidecar
 5 Alt compress ring with live estimates
 6 Transcribe (Whisper)

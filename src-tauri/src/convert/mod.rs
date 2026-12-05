@@ -5,11 +5,16 @@
 //! transcribe -> compress -> video/audio -> office -> data/docs -> tools ->
 //! image encode (PDF input -> one image per page).
 
+pub mod data;
+pub mod docs;
 pub mod image;
 pub mod kind;
+pub mod office;
 pub mod output;
 pub mod pdf;
 pub mod pool;
+pub mod process;
+pub mod temp;
 
 use std::{
     path::{Path, PathBuf},
@@ -192,19 +197,84 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         bail!("not a file (folders are not supported yet)");
     }
     let kind = kind::of(input);
+    let spreadsheet = is_spreadsheet(input);
+    let table_target = matches!(
+        target,
+        "csv" | "tsv" | "json" | "yaml" | "xml" | "sql" | "xlsx"
+    );
+    let one = |suffix: &str, ext: &str, f: &dyn Fn(&output::Output) -> Result<()>| {
+        let out = output::reserve(input, None, suffix, ext)?;
+        f(&out)?;
+        Ok(Produced::one(out.keep()))
+    };
+
     match (kind, target) {
-        // Image encode.
+        // ---- photos
         (Kind::Image, t) if image::is_target(t) => {
             let img = image::open(input)?;
-            let out = output::reserve(input, None, "_converted", image::ext_for(t))?;
-            image::encode(&img, t, &out)?;
-            Ok(Produced::one(out.keep()))
+            one("_converted", image::ext_for(t), &|out| {
+                image::encode(&img, t, out)
+            })
         }
         (Kind::Image, "pdf") => pdf::from_images(&[input.to_path_buf()], progress),
-        // PDF input -> one image per page.
+        // ---- PDF -> one image per page, or its text / an editable document
         (Kind::Pdf, t) if image::is_target(t) => pdf::to_images(input, t, progress),
+        (Kind::Pdf, t) if docs::is_target(t) && t != "pdf" => {
+            one("_converted", t, &|out| docs::convert(input, t, out))
+        }
+        // ---- spreadsheets: tables natively; xlsx/pdf with LibreOffice when present
+        (Kind::Office, "xlsx") if spreadsheet && office::find().is_some() => {
+            one("_converted", "xlsx", &|out| {
+                office::convert(input, "xlsx", out)
+            })
+        }
+        (Kind::Office, t)
+            if spreadsheet && (table_target || matches!(t, "md" | "html" | "txt")) =>
+        {
+            one("_converted", t, &|out| data::convert(input, t, out))
+        }
+        // ---- Word / PowerPoint / ODF -> documents
+        (Kind::Office, t) if docs::is_target(t) => {
+            one("_converted", t, &|out| docs::convert(input, t, out))
+        }
+        // ---- data files
+        (Kind::Data, t) if data::TARGETS.contains(&t) => {
+            one("_converted", t, &|out| data::convert(input, t, out))
+        }
+        (Kind::Data, t) if office::supports(t) => {
+            one("_converted", t, &|out| table_document(input, t, out))
+        }
+        // ---- Markdown tables are data too
+        (Kind::Doc, t) if table_target && data::reads(input) => {
+            one("_converted", t, &|out| data::convert(input, t, out))
+        }
+        (Kind::Doc, t) if docs::is_target(t) => {
+            one("_converted", t, &|out| docs::convert(input, t, out))
+        }
         _ => bail!(unsupported(input, target)),
     }
+}
+
+fn is_spreadsheet(path: &Path) -> bool {
+    matches!(
+        kind::ext(path).as_str(),
+        "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" | "numbers"
+    )
+}
+
+/// Data file -> PDF/Word/...: render the table as HTML, then LibreOffice.
+fn table_document(input: &Path, target: &str, out: &output::Output) -> Result<()> {
+    let table = data::read(input)?;
+    let dir = temp::TempDir::new("table")?;
+    let stem = input
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "table".into());
+    let html = dir.join(format!("{stem}.html"));
+    let staged = output::reserve_named(dir.path(), &stem, "html")?;
+    data::write(&table, "html", &stem, &staged)?;
+    temp::move_file(&staged.keep(), &html)?;
+    office::convert(&html, target, out)
 }
 
 fn unsupported(input: &Path, target: &str) -> String {
@@ -275,6 +345,47 @@ mod tests {
             std::fs::read_dir(&d).unwrap().count(),
             4,
             "bad files leave no output"
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    fn noop(_: u32, _: u32, _: &'static str) {}
+
+    #[test]
+    fn data_chain_csv_to_excel_to_json() {
+        let d = dir("data-chain");
+        let csv = d.join("people.csv");
+        std::fs::write(&csv, "name,age\nAnn,31\nBo,7\n").unwrap();
+        let xlsx = convert_one(&csv, "xlsx", &noop).unwrap().outputs.remove(0);
+        let json = convert_one(&xlsx, "json", &noop).unwrap().outputs.remove(0);
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(json).unwrap()).unwrap();
+        assert_eq!(v[1]["name"], "Bo");
+        assert_eq!(v[1]["age"], 7);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Markdown -> Word -> PDF -> text, through LibreOffice when installed.
+    #[test]
+    fn document_chain_when_libreoffice_is_installed() {
+        if office::find().is_none() {
+            eprintln!("LibreOffice not installed; skipping");
+            return;
+        }
+        let d = dir("doc-chain");
+        let md = d.join("notes.md");
+        std::fs::write(&md, "# Spinvert\n\nOffline **file** conversion.\n").unwrap();
+        let docx = convert_one(&md, "docx", &noop).unwrap().outputs.remove(0);
+        assert!(docx.ends_with("notes_converted.docx"));
+        let pdf = convert_one(&docx, "pdf", &noop).unwrap().outputs.remove(0);
+        let txt = convert_one(&pdf, "txt", &noop).unwrap().outputs.remove(0);
+        let text = std::fs::read_to_string(txt).unwrap();
+        assert!(text.contains("Offline file conversion"), "{text}");
+        let back_md = convert_one(&docx, "md", &noop).unwrap().outputs.remove(0);
+        assert!(
+            std::fs::read_to_string(back_md)
+                .unwrap()
+                .contains("Spinvert")
         );
         std::fs::remove_dir_all(d).unwrap();
     }

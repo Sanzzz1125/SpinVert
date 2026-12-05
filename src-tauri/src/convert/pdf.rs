@@ -52,16 +52,43 @@ fn pdfium() -> Result<&'static Pdfium> {
 
 // ---------------------------------------------------------------- PDF -> images
 
-pub fn to_images(input: &Path, target: &str, progress: ProgressFn) -> Result<Produced> {
-    let pdfium = pdfium()?;
-    let doc = pdfium
+fn open(input: &Path) -> Result<PdfDocument<'static>> {
+    pdfium()?
         .load_pdf_from_file(input, None)
         .map_err(|e| match e {
             PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
                 anyhow!("this PDF is password-protected")
             }
             other => anyhow!("could not open the PDF ({other})"),
-        })?;
+        })
+}
+
+/// The PDF's text layer, pages separated by blank lines.
+pub fn extract_text(input: &Path) -> Result<String> {
+    let doc = open(input)?;
+    let mut out = String::new();
+    for page in doc.pages().iter() {
+        let text = page
+            .text()
+            .map_err(|e| anyhow!("could not read the text ({e})"))?
+            .all();
+        let text = text.trim();
+        if !text.is_empty() {
+            if !out.is_empty() {
+                out.push_str("\n\n");
+            }
+            out.push_str(text);
+        }
+    }
+    if out.trim().is_empty() {
+        bail!("this PDF has no text (it may be a scan)");
+    }
+    out.push('\n');
+    Ok(out)
+}
+
+pub fn to_images(input: &Path, target: &str, progress: ProgressFn) -> Result<Produced> {
+    let doc = open(input)?;
     let pages = doc.pages();
     let total = u32::try_from(pages.len()).unwrap_or(0);
     if total == 0 {

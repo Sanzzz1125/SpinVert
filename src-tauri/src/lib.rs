@@ -47,6 +47,12 @@ pub fn run() {
             platform::shortcut::register(app.handle());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Spinvert");
+        .build(tauri::generate_context!())
+        .expect("error while building Spinvert")
+        .run(|_app, event| {
+            // Never leave LibreOffice or ffmpeg running after Spinvert quits.
+            if let tauri::RunEvent::Exit = event {
+                convert::process::kill_all();
+            }
+        });
 }
