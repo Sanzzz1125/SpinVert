@@ -16,13 +16,24 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             platform::glass::native_glass,
             platform::set_ring_open,
+            platform::keys::option_key_down,
             convert::convert_batch,
+            convert::compress_estimate,
         ])
         // Rust sees native drops before the webview's JS can react, so the
         // grants list is always up to date when convert_batch arrives.
         .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                window.state::<Grants>().add(paths);
+            let grants = window.state::<Grants>();
+            match event {
+                WindowEvent::DragDrop(DragDropEvent::Enter { paths, .. }) => {
+                    grants.set_hovering(paths)
+                }
+                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                    grants.add(paths);
+                    grants.set_hovering([]);
+                }
+                WindowEvent::DragDrop(DragDropEvent::Leave) => grants.set_hovering([]),
+                _ => {}
             }
         })
         .setup(|app| {

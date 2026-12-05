@@ -4,13 +4,15 @@ import { WINDOW_SIZE, sliceShapes, type RingView } from "./rings";
 interface Props {
   view: RingView;
   hovered: number | null;
+  /** Per-item second lines that override the ring data (e.g. size estimates). */
+  subs?: Record<string, string>;
 }
 
 /**
  * The radial menu. Slice paths are computed once per view; hovering only
  * toggles a class, and the pop-out is a GPU transform.
  */
-export const Ring = memo(function Ring({ view, hovered }: Props) {
+export const Ring = memo(function Ring({ view, hovered, subs }: Props) {
   const shapes = useMemo(() => sliceShapes(view), [view]);
   const half = WINDOW_SIZE / 2;
 
@@ -41,7 +43,7 @@ export const Ring = memo(function Ring({ view, hovered }: Props) {
         return (
           <g key={item.id} className={className} style={style}>
             <path d={s.d} />
-            <SliceLabel x={s.labelX} y={s.labelY} label={item.label} sub={item.sub} />
+            <SliceLabel x={s.labelX} y={s.labelY} label={item.label} sub={subs?.[item.id] ?? item.sub} />
           </g>
         );
       })}

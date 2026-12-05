@@ -27,7 +27,7 @@ describe("ring data", () => {
         if (item.nav) expect(RINGS[item.nav as RingId]).toBeDefined();
       }
       const backs = ring.items.filter((i) => i.back).length;
-      expect(backs).toBe(ring.id === "lobby" ? 0 : 1);
+      expect(backs).toBe(ring.id === "lobby" || ring.id === "compress" ? 0 : 1);
     }
   });
 

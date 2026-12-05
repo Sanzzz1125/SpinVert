@@ -40,9 +40,13 @@ export type RingId =
   | "office-data"
   | "video"
   | "video-tools"
-  | "music";
+  | "music"
+  | "compress";
 
-export type Category = "photo" | "office" | "video" | "music";
+export type Category = "photo" | "office" | "video" | "music" | "compress";
+
+/** Linux (Wayland) can't report a held Alt key, so the lobby gets a slice. */
+const NO_MODIFIER_POLL = typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
 export interface Item {
   /** Target id sent to Rust (e.g. "png", "remove-bg"), or a nav/back id. */
@@ -81,6 +85,9 @@ export const RINGS: Record<RingId, Ring> = {
       { id: "office", label: "Office", nav: "office", category: "office" },
       { id: "video", label: "Video", nav: "video", category: "video" },
       { id: "music", label: "Music", nav: "music", category: "music" },
+      ...(NO_MODIFIER_POLL
+        ? [{ id: "compress", label: "Compress", nav: "compress" as RingId, category: "compress" as Category }]
+        : []),
     ],
   },
   photo: {
@@ -176,6 +183,23 @@ export const RINGS: Record<RingId, Ring> = {
     name: "Music",
     category: "music",
     items: [t("mp3"), t("wav"), t("m4a"), t("flac"), t("ogg"), BACK],
+  },
+  // Shown instead of the lobby while Option/Alt is held during a drag.
+  compress: {
+    id: "compress",
+    name: "Compress",
+    category: "compress",
+    items: [
+      { id: "compress:light", label: "Light" },
+      { id: "compress:balanced", label: "Balanced" },
+      { id: "compress:strong", label: "Strong" },
+      { id: "compress:extreme", label: "Extreme" },
+      { id: "compress:50", label: "50%" },
+      { id: "compress:1080", label: "1080p" },
+      { id: "compress:720", label: "720p" },
+      { id: "compress:lossless", label: "Lossless" },
+      ...(NO_MODIFIER_POLL ? [BACK] : []),
+    ],
   },
 };
 

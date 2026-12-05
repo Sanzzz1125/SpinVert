@@ -289,7 +289,6 @@ pub fn resize_rgba(img: &RgbaImage, w: u32, h: u32) -> RgbaImage {
 }
 
 /// Shrink (never enlarge) so the longest side is at most `max_side`.
-#[allow(dead_code)] // used by the compress ring (Phase 5)
 pub fn fit_within(img: &DynamicImage, max_side: u32) -> DynamicImage {
     let (w, h) = (img.width(), img.height());
     let longest = w.max(h);

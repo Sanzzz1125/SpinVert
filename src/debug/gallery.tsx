@@ -29,18 +29,37 @@ const cases: [string, ReturnType<typeof stateAfter> | null][] = [
   ["Office (smart start)", stateAfter("office", ["docx"])],
   ["Video tools", stateAfter("video", ["video-tools", "extract-audio"])],
   ["Music", stateAfter("music", ["flac"])],
+  ["⌥ Compress, Strong", stateAfter("compress", ["compress:strong"])],
 ];
+
+const SUBS: Record<string, string> = {
+  "compress:light": "2.9 MB",
+  "compress:balanced": "1.6 MB",
+  "compress:strong": "610 KB",
+  "compress:extreme": "240 KB",
+  "compress:50": "720 KB",
+  "compress:1080": "980 KB",
+  "compress:720": "450 KB",
+  "compress:lossless": "3.9 MB",
+};
 
 function Tile({ title, snap }: { title: string; snap: ReturnType<typeof stateAfter> | null }) {
   const hovered = snap && snap.hovered !== null ? snap.view.ring.items[snap.hovered] : undefined;
-  const label = !snap ? "Drop" : isTarget(hovered) ? `→ ${hovered.label.replace("\n", " ")}` : snap.view.ring.name;
+  const compress = snap?.view.ring.id === "compress";
+  const label = !snap
+    ? "Drop"
+    : compress && isTarget(hovered)
+      ? SUBS[hovered.id]
+      : isTarget(hovered)
+        ? `→ ${hovered.label.replace("\n", " ")}`
+        : snap.view.ring.name;
   return (
     <figure style={{ margin: 0 }}>
       <div className="stage" style={{ width: 320, height: 320 }}>
-        {snap && <Ring view={snap.view} hovered={snap.hovered} />}
+        {snap && <Ring view={snap.view} hovered={snap.hovered} subs={compress ? SUBS : undefined} />}
         <div className={snap ? "core dragging" : "core"}>
-          <span className="core-title">{label}</span>
-          {snap && <span className="core-sub">3 files</span>}
+          <span className={label.length > 10 ? "core-title long" : "core-title"}>{label}</span>
+          {snap && <span className="core-sub">{compress ? "−85% of 4.2 MB" : "3 files · hold ⌥"}</span>}
         </div>
       </div>
       <figcaption style={{ font: "12px system-ui", textAlign: "center", opacity: 0.7 }}>{title}</figcaption>

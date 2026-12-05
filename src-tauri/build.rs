@@ -11,6 +11,8 @@ fn main() {
             "native_glass",
             "set_ring_open",
             "convert_batch",
+            "compress_estimate",
+            "option_key_down",
         ]),
     ))
     .expect("failed to run tauri-build");

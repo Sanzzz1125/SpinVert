@@ -35,3 +35,19 @@ export function formatBytes(n: number): string {
   }
   return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${UNITS[i]}`;
 }
+
+export interface Estimate {
+  token: number;
+  level: string;
+  bytes: number | null;
+  bytesBefore: number;
+}
+
+/** Streams one estimate per compress level; stale tokens are cancelled in Rust. */
+export function compressEstimate(paths: string[], token: number, onEstimate: (e: Estimate) => void) {
+  const channel = new Channel<Estimate>();
+  channel.onmessage = onEstimate;
+  return invoke<void>("compress_estimate", { paths, token, onEstimate: channel });
+}
+
+export const optionKeyDown = () => invoke<boolean>("option_key_down").catch(() => false);

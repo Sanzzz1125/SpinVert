@@ -2,6 +2,7 @@
 
 pub mod codec;
 pub mod glass;
+pub mod keys;
 pub mod passthrough;
 pub mod shortcut;
 pub mod spaces;

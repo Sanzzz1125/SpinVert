@@ -11,6 +11,7 @@
   --cat-office: #3a78ff;
   --cat-video: #f03e66;
   --cat-music: #16b877;
+  --cat-compress: #8b5cf6;
   --cat-neutral: #6c6c7e;
 }
 
@@ -53,6 +54,7 @@
 .slice.cat-office { --cat: var(--cat-office); }
 .slice.cat-video { --cat: var(--cat-video); }
 .slice.cat-music { --cat: var(--cat-music); }
+.slice.cat-compress { --cat: var(--cat-compress); }
 .slice.cat-neutral { --cat: var(--cat-neutral); }
 
 .slice path {

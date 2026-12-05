@@ -72,6 +72,11 @@ mod imp {
     }
 
     pub fn encode_heic(img: &DynamicImage, out: &Path) -> Result<()> {
+        encode_heic_q(img, out, 80)
+    }
+
+    pub fn encode_heic_q(img: &DynamicImage, out: &Path, quality: u8) -> Result<()> {
+        let quality = quality.clamp(1, 100).to_string();
         let tmp = Temp::new("png");
         let rgba;
         let rgb;
@@ -88,7 +93,7 @@ mod imp {
             "heic".as_ref(),
             "-s".as_ref(),
             "formatOptions".as_ref(),
-            "80".as_ref(),
+            quality.as_ref(),
             tmp.0.as_os_str(),
             "--out".as_ref(),
             out.as_os_str(),
@@ -109,9 +114,13 @@ mod imp {
     pub fn encode_heic(_img: &DynamicImage, _out: &Path) -> Result<()> {
         bail!("HEIC can only be written on macOS for now")
     }
+
+    pub fn encode_heic_q(_img: &DynamicImage, _out: &Path, _quality: u8) -> Result<()> {
+        bail!("HEIC can only be written on macOS for now")
+    }
 }
 
-pub use imp::{decode, encode_heic};
+pub use imp::{decode, encode_heic, encode_heic_q};
 
 #[cfg(all(test, target_os = "macos"))]
 mod tests {

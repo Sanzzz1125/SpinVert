@@ -34,7 +34,10 @@ export class RingNavigator {
   private snap: NavSnapshot;
 
   constructor(start: RingId = "lobby") {
-    if (start !== "lobby") {
+    if (start === "compress" && !lobbyView().ring.items.some((i) => i.nav === "compress")) {
+      // The Alt ring replaces the lobby outright.
+      this.stack = [{ view: { ring: RINGS.compress, start: lobbyView().start }, openedFrom: null }];
+    } else if (start !== "lobby") {
       // Open straight into a category, as if entered from its lobby slice.
       const lobby = this.stack[0].view;
       const from = lobby.ring.items.findIndex((i) => i.nav === start);

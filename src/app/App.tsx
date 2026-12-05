@@ -1,7 +1,8 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Ring } from "../rings/Ring";
 import { isTarget, type Item } from "../rings/rings";
+import { formatBytes } from "../shared/api";
 import { ProgressArc } from "./ProgressArc";
 import { doneSummary, useConversion } from "./useConversion";
 import { useRingDrag } from "./useRingDrag";
@@ -9,6 +10,10 @@ import { useWindowDrag } from "./useWindowDrag";
 
 const plain = (label: string) => label.replace("\n", " ");
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
+const MAC = navigator.userAgent.includes("Mac OS");
+const WINDOWS = navigator.userAgent.includes("Windows");
+/** Discoverability: how to reach the compress ring on this platform. */
+const ALT_HINT = MAC ? " · hold ⌥" : WINDOWS ? " · hold Alt" : "";
 
 export function App() {
   const { job, start, dismiss } = useConversion();
@@ -17,7 +22,19 @@ export function App() {
     (paths: string[], item: Item) => start(paths, item.id, plain(item.label)),
     [start],
   );
-  const { nav, fileCount } = useRingDrag(onDrop);
+  const { nav, fileCount, estimates, bytesBefore } = useRingDrag(onDrop);
+
+  // Size estimates under each compress slice.
+  const subs = useMemo(() => {
+    if (nav?.view.ring.id !== "compress") return undefined;
+    const out: Record<string, string> = {};
+    for (const item of nav.view.ring.items) {
+      if (item.back) continue;
+      const bytes = estimates[item.id];
+      out[item.id] = bytes === undefined ? "…" : bytes === null ? "—" : formatBytes(bytes);
+    }
+    return out;
+  }, [nav, estimates]);
 
   const onClick = useCallback(() => {
     if (job.phase === "done") {
@@ -35,8 +52,16 @@ export function App() {
   let state = "";
   if (nav) {
     const hovered = nav.hovered === null ? undefined : nav.view.ring.items[nav.hovered];
-    title = isTarget(hovered) ? `→ ${plain(hovered.label)}` : nav.view.ring.name;
-    sub = files(fileCount);
+    const estimate = hovered ? estimates[hovered.id] : undefined;
+    if (isTarget(hovered) && typeof estimate === "number" && bytesBefore > 0) {
+      // Big: the result. Small: what it saves.
+      title = formatBytes(estimate);
+      const saved = Math.round((1 - estimate / bytesBefore) * 100);
+      sub = saved > 0 ? `−${saved}% of ${formatBytes(bytesBefore)}` : "already compact";
+    } else {
+      title = isTarget(hovered) ? `→ ${plain(hovered.label)}` : nav.view.ring.name;
+      sub = files(fileCount) + (nav.view.ring.id === "lobby" ? ALT_HINT : "");
+    }
   } else if (job.phase === "working") {
     title = `→ ${job.label}`;
     sub = job.detail ?? files(job.count);
@@ -55,7 +80,7 @@ export function App() {
 
   return (
     <main className="stage">
-      {nav && <Ring view={nav.view} hovered={nav.hovered} />}
+      {nav && <Ring view={nav.view} hovered={nav.hovered} subs={subs} />}
       {!nav && job.phase === "working" && <ProgressArc value={job.progress} />}
       <div className={["core", nav && "dragging", state].filter(Boolean).join(" ")} title={tooltip} {...drag}>
         <span className={title.length > 10 ? "core-title long" : "core-title"}>{title}</span>

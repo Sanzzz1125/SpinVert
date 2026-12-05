@@ -5,6 +5,7 @@
 //! transcribe -> compress -> video/audio -> office -> data/docs -> tools ->
 //! image encode (PDF input -> one image per page).
 
+pub mod compress;
 pub mod data;
 pub mod docs;
 pub mod image;
@@ -103,6 +104,27 @@ pub async fn convert_batch(
     })
     .await
     .map_err(|e| format!("Conversion stopped unexpectedly: {e}"))
+}
+
+/// Live size estimates for the compress ring, streamed per level.
+#[tauri::command]
+pub async fn compress_estimate(
+    grants: State<'_, Grants>,
+    paths: Vec<String>,
+    token: u64,
+    on_estimate: Channel<compress::Estimate>,
+) -> Result<(), String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    if paths.iter().any(|p| !grants.allows_reading(p)) {
+        return Err("not allowed".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        compress::estimate(&paths, token, &|e| {
+            let _ = on_estimate.send(e);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Sends at most ~30 progress events per second, plus always the last one.
@@ -217,6 +239,11 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         f(&out)?;
         Ok(Produced::one(out.keep()))
     };
+
+    // Compress levels come first: they apply to every kind.
+    if let Some(level) = compress::Level::parse(target) {
+        return compress::run(input, level, progress);
+    }
 
     match (kind, target) {
         // ---- video and audio (ffmpeg)

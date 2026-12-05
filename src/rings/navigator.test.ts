@@ -80,4 +80,11 @@ describe("RingNavigator", () => {
     nav.move(...point(music, indexOf(music, "back")), 10);
     expect(nav.snapshot().view.ring.id).toBe("lobby");
   });
+
+  it("opens the compress ring in place of the lobby", () => {
+    const nav = new RingNavigator("compress");
+    const view = nav.snapshot().view;
+    expect(view.ring.id).toBe("compress");
+    expect(nav.resolveDrop(...point(view, 1), 0)?.id).toBe("compress:balanced");
+  });
 });

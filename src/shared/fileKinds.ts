@@ -1,6 +1,6 @@
 import type { Category } from "../rings/rings";
 
-const KINDS: Record<Category, string[]> = {
+const KINDS: Record<Exclude<Category, "compress">, string[]> = {
   photo: [
     "jpg", "jpeg", "jfif", "png", "webp", "heic", "heif", "avif", "tif", "tiff", "gif",
     "bmp", "ico", "tga", "qoi", "psd", "svg", "dng", "cr2", "cr3", "nef", "arw",

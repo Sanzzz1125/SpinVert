@@ -12,11 +12,32 @@ use std::{
 const MAX_GRANTS: usize = 50_000;
 
 #[derive(Default)]
-pub struct Grants(Mutex<HashSet<PathBuf>>);
+pub struct Grants {
+    dropped: Mutex<HashSet<PathBuf>>,
+    /// Files currently being dragged over the window: readable for size
+    /// estimates only, never convertible until they are dropped.
+    hovering: Mutex<HashSet<PathBuf>>,
+}
 
 impl Grants {
+    pub fn set_hovering<'a>(&self, paths: impl IntoIterator<Item = &'a PathBuf>) {
+        let mut set = self.hovering.lock().unwrap_or_else(|e| e.into_inner());
+        set.clear();
+        set.extend(paths.into_iter().map(|p| normalize(p)));
+    }
+
+    /// May Spinvert read this file to estimate sizes?
+    pub fn allows_reading(&self, path: &Path) -> bool {
+        let p = normalize(path);
+        self.hovering
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&p)
+            || self.allows(path)
+    }
+
     pub fn add<'a>(&self, paths: impl IntoIterator<Item = &'a PathBuf>) {
-        let mut set = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut set = self.dropped.lock().unwrap_or_else(|e| e.into_inner());
         if set.len() > MAX_GRANTS {
             set.clear();
         }
@@ -26,7 +47,7 @@ impl Grants {
     }
 
     pub fn allows(&self, path: &Path) -> bool {
-        let set = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let set = self.dropped.lock().unwrap_or_else(|e| e.into_inner());
         set.contains(&normalize(path))
     }
 }
@@ -53,6 +74,9 @@ mod tests {
         assert!(grants.allows(&a));
         assert!(grants.allows(&dir.join("..").join(dir.file_name().unwrap()).join("a.png")));
         assert!(!grants.allows(&dir.join("b.png")));
+        let c = dir.join("c.png");
+        grants.set_hovering([&c]);
+        assert!(grants.allows_reading(&c) && !grants.allows(&c));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
