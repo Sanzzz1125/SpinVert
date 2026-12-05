@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workshop-set"
+description = "Enables the workshop_set command without any pre-configured scope."
+commands.allow = ["workshop_set"]
+
+[[permission]]
+identifier = "deny-workshop-set"
+description = "Denies the workshop_set command without any pre-configured scope."
+commands.deny = ["workshop_set"]

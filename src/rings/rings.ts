@@ -41,7 +41,13 @@ export type RingId =
   | "video"
   | "video-tools"
   | "music"
-  | "compress";
+  | "compress"
+  | "transcribe"
+  | "subtitles"
+  | "upscale"
+  | "transform"
+  | "direct"
+  | "remove-bg";
 
 export type Category = "photo" | "office" | "video" | "music" | "compress";
 
@@ -75,6 +81,13 @@ export interface Ring {
 const BACK: Item = { id: "back", label: "‹ Back", back: true };
 const t = (id: string, label = id.toUpperCase()): Item => ({ id, label });
 const more = (label: string, nav: RingId, sub = "•••"): Item => ({ id: nav, label, sub, nav });
+
+const TRANSCRIPTS: Item[] = [
+  t("transcribe:srt", "SRT"),
+  t("transcribe:vtt", "VTT"),
+  t("transcribe:txt", "TXT"),
+  t("transcribe:md", "MD"),
+];
 
 export const RINGS: Record<RingId, Ring> = {
   lobby: {
@@ -117,9 +130,9 @@ export const RINGS: Record<RingId, Ring> = {
     category: "photo",
     items: [
       t("compress", "Compress"),
-      t("remove-bg", "Remove\nBG"),
-      t("upscale", "Upscale"),
-      t("transform", "Transform"),
+      more("Remove\nBG", "remove-bg", "✦"),
+      more("Upscale", "upscale", "✦"),
+      more("Transform", "transform"),
       t("square", "Square\n1:1"),
       t("clean-exif", "Clean\nEXIF"),
       BACK,
@@ -175,6 +188,7 @@ export const RINGS: Record<RingId, Ring> = {
       t("extract-audio", "Extract\naudio"),
       t("1080p", "1080p"),
       t("720p", "720p"),
+      more("Subtitles", "subtitles", "✦"),
       BACK,
     ],
   },
@@ -182,8 +196,48 @@ export const RINGS: Record<RingId, Ring> = {
     id: "music",
     name: "Music",
     category: "music",
-    items: [t("mp3"), t("wav"), t("m4a"), t("flac"), t("ogg"), BACK],
+    items: [t("mp3"), t("wav"), t("m4a"), t("flac"), t("ogg"), more("Transcribe", "transcribe", "✦"), BACK],
   },
+  "remove-bg": {
+    id: "remove-bg",
+    name: "Remove BG",
+    category: "photo",
+    items: [t("remove-bg", "Clear"), t("remove-bg-white", "White"), t("remove-bg-crop", "Cropped"), BACK],
+  },
+  upscale: {
+    id: "upscale",
+    name: "Upscale",
+    category: "photo",
+    items: [t("upscale-2x", "2×"), t("upscale-4x", "4×"), BACK],
+  },
+  transform: {
+    id: "transform",
+    name: "Transform",
+    category: "photo",
+    items: [
+      t("rotate-90", "↻ 90°"),
+      t("rotate-180", "180°"),
+      t("rotate-270", "↺ 90°"),
+      t("flip-h", "Flip ↔"),
+      t("flip-v", "Flip ↕"),
+      t("grayscale", "Gray"),
+      BACK,
+    ],
+  },
+  transcribe: {
+    id: "transcribe",
+    name: "Transcribe",
+    category: "music",
+    items: [...TRANSCRIPTS, BACK],
+  },
+  subtitles: {
+    id: "subtitles",
+    name: "Subtitles",
+    category: "video",
+    items: [...TRANSCRIPTS, BACK],
+  },
+  // Ring Workshop favourites, opened on drop when enabled.
+  direct: { id: "direct", name: "Favourites", items: [] },
   // Shown instead of the lobby while Option/Alt is held during a drag.
   compress: {
     id: "compress",
@@ -202,6 +256,72 @@ export const RINGS: Record<RingId, Ring> = {
     ],
   },
 };
+
+// ---------------------------------------------------------------- Ring Workshop
+
+/** Every conversion target, for the Workshop's favourites picker. */
+export interface CatalogEntry {
+  item: Item;
+  category: Category;
+  ring: string;
+}
+
+export function catalog(): CatalogEntry[] {
+  const seen = new Set<string>();
+  const out: CatalogEntry[] = [];
+  for (const ring of Object.values(RINGS)) {
+    if (ring.id === "direct" || ring.id === "lobby") continue;
+    for (const item of ring.items) {
+      if (item.nav || item.back || item.disabled) continue;
+      const category = item.category ?? ring.category ?? "photo";
+      const key = `${category}:${item.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ item: { ...item, category }, category, ring: ring.name });
+    }
+  }
+  return out;
+}
+
+export interface WorkshopConfig {
+  /** Open the favourites ring on every drop instead of the lobby. */
+  direct: boolean;
+  /** Favourite targets as "category:id", 3 to 10 of them. */
+  favourites: string[];
+  /** Lobby slice ids in order. */
+  lobby: string[];
+  profile: string;
+}
+
+export const DIRECT_MIN = 3;
+export const DIRECT_MAX = 10;
+
+export const PROFILES: Record<string, string[]> = {
+  Designer: ["photo:png", "photo:jpg", "photo:webp", "photo:avif", "photo:pdf", "photo:remove-bg", "photo:upscale-2x", "compress:compress:balanced"],
+  Developer: ["office:json", "office:yaml", "office:csv", "office:md", "photo:png", "photo:webp", "office:txt", "compress:compress:balanced"],
+  Office: ["office:pdf", "office:docx", "office:xlsx", "office:csv", "office:txt", "photo:jpg", "compress:compress:balanced"],
+  Creator: ["video:mp4", "video:gif", "music:mp3", "music:transcribe:srt", "video:1080p", "video:extract-audio", "compress:compress:balanced"],
+};
+
+const DEFAULT_LOBBY = RINGS.lobby.items.map((i) => i.id);
+
+/** Apply a saved Workshop config to the rings (lobby order, Direct Ring). */
+export function applyWorkshop(config: Partial<WorkshopConfig> | null) {
+  const lobby = RINGS.lobby;
+  const order = config?.lobby?.length ? config.lobby : DEFAULT_LOBBY;
+  lobby.items = [...lobby.items].sort((a, b) => {
+    const ia = order.indexOf(a.id);
+    const ib = order.indexOf(b.id);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  const byKey = new Map(catalog().map((e) => [`${e.category}:${e.item.id}`, e.item]));
+  const favourites = (config?.favourites ?? []).map((k) => byKey.get(k)).filter((i): i is Item => !!i);
+  RINGS.direct.items = [...favourites.slice(0, DIRECT_MAX), { id: "lobby", label: "More", sub: "•••", nav: "lobby" }];
+  directEnabled = !!config?.direct && favourites.length >= DIRECT_MIN;
+}
+
+let directEnabled = false;
+export const directRingEnabled = () => directEnabled;
 
 // ---------------------------------------------------------------- views
 

@@ -34,7 +34,9 @@ export class RingNavigator {
   private snap: NavSnapshot;
 
   constructor(start: RingId = "lobby") {
-    if (start === "compress" && !lobbyView().ring.items.some((i) => i.nav === "compress")) {
+    if (start === "direct") {
+      this.stack = [{ view: { ring: RINGS.direct, start: lobbyView().start }, openedFrom: null }];
+    } else if (start === "compress" && !lobbyView().ring.items.some((i) => i.nav === "compress")) {
       // The Alt ring replaces the lobby outright.
       this.stack = [{ view: { ring: RINGS.compress, start: lobbyView().start }, openedFrom: null }];
     } else if (start !== "lobby") {
@@ -65,6 +67,10 @@ export class RingNavigator {
       const closed = this.stack.pop()!;
       // The cursor now rests on the slice that opened the ring we left.
       this.setHovered(closed.openedFrom, now);
+    } else if (item?.nav === "lobby") {
+      // "More" on the Direct Ring: swap to the full lobby.
+      this.stack = [{ view: lobbyView(), openedFrom: null }];
+      this.setHovered(null, now);
     } else if (item?.nav) {
       this.push(RINGS[item.nav], index!);
       // The cursor now rests on the new ring's Back slice; that must not

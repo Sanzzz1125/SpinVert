@@ -2,10 +2,7 @@
 //! Light conversions run in Rust (Markdown <-> HTML, anything -> TXT,
 //! EPUB -> text). Word-processor targets go through LibreOffice via HTML.
 
-use std::{
-    io::{Read, Write},
-    path::Path,
-};
+use std::{io::Write, path::Path};
 
 use anyhow::{Context, Result, anyhow, bail};
 
@@ -184,11 +181,10 @@ fn epub_to_html(path: &Path) -> Result<String> {
     let file = std::fs::File::open(path)?;
     let mut zip = zip::ZipArchive::new(file).context("not a valid EPUB")?;
     let mut read = |name: &str| -> Result<String> {
-        let mut s = String::new();
-        zip.by_name(name)
-            .with_context(|| format!("EPUB is missing {name}"))?
-            .read_to_string(&mut s)?;
-        Ok(s)
+        let entry = zip
+            .by_name(name)
+            .with_context(|| format!("EPUB is missing {name}"))?;
+        Ok(String::from_utf8_lossy(&super::temp::read_capped(entry)?).into_owned())
     };
 
     let container = read("META-INF/container.xml")?;

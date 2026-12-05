@@ -27,7 +27,7 @@ describe("ring data", () => {
         if (item.nav) expect(RINGS[item.nav as RingId]).toBeDefined();
       }
       const backs = ring.items.filter((i) => i.back).length;
-      expect(backs).toBe(ring.id === "lobby" || ring.id === "compress" ? 0 : 1);
+      expect(backs).toBe(["lobby", "compress", "direct"].includes(ring.id) ? 0 : 1);
     }
   });
 
@@ -92,5 +92,26 @@ describe("sliceShapes", () => {
     const shapes = sliceShapes(lobbyView());
     expect(shapes).toHaveLength(4);
     for (const s of shapes) expect(s.d).toMatch(/^M.*Z$/);
+  });
+});
+
+describe("workshop", () => {
+  it("builds a Direct Ring from favourites and reorders the lobby", async () => {
+    const { applyWorkshop, directRingEnabled, PROFILES } = await import("./rings");
+    applyWorkshop({ direct: true, favourites: PROFILES.Designer, lobby: ["music", "video", "office", "photo"] });
+    expect(directRingEnabled()).toBe(true);
+    expect(RINGS.direct.items.length).toBe(PROFILES.Designer.length + 1);
+    expect(RINGS.lobby.items[0].id).toBe("music");
+    applyWorkshop(null);
+    expect(directRingEnabled()).toBe(false);
+    expect(RINGS.lobby.items[0].id).toBe("photo");
+  });
+
+  it("every profile favourite exists in the catalog", async () => {
+    const { catalog, PROFILES } = await import("./rings");
+    const keys = new Set(catalog().map((e) => `${e.category}:${e.item.id}`));
+    for (const [name, favs] of Object.entries(PROFILES)) {
+      for (const f of favs) expect(keys.has(f), `${name}: ${f}`).toBe(true);
+    }
   });
 });

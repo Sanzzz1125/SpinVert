@@ -17,3 +17,19 @@ src-tauri/binaries/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Local media for manual testing
+/test-kit/
+
+# Secrets and local tool settings (never commit these)
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.mobileprovision
+.claude/
+*.local
+
+# Test output
+coverage/

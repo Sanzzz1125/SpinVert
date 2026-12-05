@@ -15,9 +15,13 @@ tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 anyhow = "1.0.105"
+arboard = "3.7.0"
 calamine = { version = "0.39.0", features = ["dates"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 color_quant = "2.0.0"
 csv = "1.4.0"
+docx-rs = "0.4.22"
+encoding_rs = "0.8.44"
 fast_image_resize = "6.2.0"
 htmd = "0.7.0"
 html2text = "0.17.4"
@@ -31,12 +35,19 @@ pulldown-cmark = "0.13.6"
 quick-xml = "0.42.0"
 rust_xlsxwriter = "0.105.0"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
 serde_yaml_ng = "0.10.0"
+sha2 = "0.11.3"
 tauri = { version = "2.13.0", features = ["macos-private-api", "tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-opener = "2.7.3"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-updater = "2.14.1"
+tract-onnx = "0.23.11"
+trash = "5.4.0"
+ureq = "3.5.2"
 webp = "0.3.1"
+whisper-rs = "0.16.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 # Image encoders are 10-100x slower unoptimised; optimise deps even in dev.
@@ -55,3 +66,4 @@ panic = "unwind"
 objc2 = "0.6.5"
 objc2-foundation = "0.3.2"
 tauri-nspanel = "2.1.1"
+whisper-rs = { version = "0.16.0", features = ["metal"] }

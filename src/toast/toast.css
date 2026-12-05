@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  --bg: rgba(250, 250, 252, 0.94);
+  --border: rgba(0, 0, 0, 0.08);
+  --text: #1d1d1f;
+  --muted: rgba(29, 29, 31, 0.62);
+  --ok: #12a160;
+  --warn: #d9822b;
+  --button: rgba(0, 0, 0, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: rgba(38, 38, 44, 0.94);
+    --border: rgba(255, 255, 255, 0.1);
+    --text: #f5f5f7;
+    --muted: rgba(245, 245, 247, 0.62);
+    --ok: #3ddc97;
+    --warn: #ffb35c;
+    --button: rgba(255, 255, 255, 0.1);
+  }
+}
+html, body, #root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#root {
+  display: grid;
+  place-items: center;
+}
+.toast {
+  box-sizing: border-box;
+  width: 288px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  animation: toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.toast-icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--ok);
+}
+.warn .toast-icon { background: var(--warn); }
+.toast-text { flex: 1; min-width: 0; }
+.toast-title, .toast-detail {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toast-title { font-size: 13px; font-weight: 600; }
+.toast-detail { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.toast-show {
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--button);
+  cursor: pointer;
+}
+.toast-show:hover { filter: brightness(0.95); }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

@@ -187,16 +187,68 @@ pub fn write(table: &Table, target: &str, name: &str, out: &Output) -> Result<()
     Ok(())
 }
 
-fn read_text(path: &Path) -> Result<String> {
+/// Text in whatever encoding Excel or an old app saved it in: UTF-8 (with
+/// or without BOM), UTF-16 (BOM), else Windows-1252.
+pub fn read_text(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).context("could not read the file")?;
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+    Ok(decode_text(&bytes))
+}
+
+pub fn decode_text(bytes: &[u8]) -> String {
+    if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(bytes) {
+        return enc
+            .decode_without_bom_handling(&bytes[bom..])
+            .0
+            .into_owned();
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned(),
+    }
+}
+
+/// The separator a CSV actually uses: the candidate that appears the same
+/// number of times on every line (outside quotes). Excel in much of Europe
+/// writes ';'.
+pub fn sniff_delimiter(text: &str) -> u8 {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(20)
+        .collect();
+    let count = |line: &str, d: char| {
+        let mut quoted = false;
+        line.chars()
+            .filter(|&c| {
+                if c == '"' {
+                    quoted = !quoted;
+                }
+                !quoted && c == d
+            })
+            .count()
+    };
+    let mut best = (b',', 0usize);
+    for d in [',', ';', '\t', '|'] {
+        let counts: Vec<usize> = lines.iter().map(|l| count(l, d)).collect();
+        let min = counts.iter().copied().min().unwrap_or(0);
+        let consistent = counts.iter().all(|&c| c == counts[0]);
+        let score = if consistent { min * 2 } else { min };
+        if score > best.1 {
+            best = (d as u8, score);
+        }
+    }
+    best.0
 }
 
 // ---------------------------------------------------------------- CSV / TSV
 
 fn read_delimited(path: &Path, delim: u8) -> Result<Table> {
     let text = read_text(path)?;
+    let delim = if delim == b',' {
+        sniff_delimiter(&text)
+    } else {
+        delim
+    };
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(delim)
         .flexible(true)
@@ -251,6 +303,19 @@ fn from_json(v: &Value) -> Result<Table> {
             .collect();
         return Ok(Table { columns, rows });
     }
+    // Nested objects become dotted columns: {"address": {"city": ..}} -> address.city
+    let flat: Vec<Value> = rows
+        .iter()
+        .map(|r| match r {
+            Value::Object(_) => {
+                let mut m = Map::new();
+                flatten("", r, &mut m);
+                Value::Object(m)
+            }
+            other => other.clone(),
+        })
+        .collect();
+    let rows = &flat[..];
     let mut columns: Vec<String> = Vec::new();
     for r in rows {
         if let Value::Object(o) = r {
@@ -276,6 +341,33 @@ fn from_json(v: &Value) -> Result<Table> {
     Ok(Table { columns, rows })
 }
 
+fn flatten(prefix: &str, v: &Value, out: &mut Map<String, Value>) {
+    match v {
+        Value::Object(o) if !o.is_empty() => {
+            for (k, child) in o {
+                let key = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
+                flatten(&key, child, out);
+            }
+        }
+        // A list of plain values reads best as "a, b, c".
+        Value::Array(a) if a.iter().all(|x| !x.is_object() && !x.is_array()) => {
+            let joined = a
+                .iter()
+                .map(|x| Cell::from_json(x).text())
+                .collect::<Vec<_>>()
+                .join(", ");
+            out.insert(prefix.to_string(), Value::String(joined));
+        }
+        other => {
+            out.insert(prefix.to_string(), other.clone());
+        }
+    }
+}
+
 fn to_json(t: &Table) -> Value {
     Value::Array(
         t.rows
@@ -294,12 +386,17 @@ fn to_json(t: &Table) -> Value {
 // ---------------------------------------------------------------- spreadsheets
 
 fn read_spreadsheet(path: &Path) -> Result<Table> {
+    read_sheets(path)?
+        .into_iter()
+        .next()
+        .map(|(_, t)| t)
+        .ok_or_else(|| anyhow!("the spreadsheet is empty"))
+}
+
+/// Every non-empty sheet, in workbook order.
+pub fn read_sheets(path: &Path) -> Result<Vec<(String, Table)>> {
     use calamine::{Data, Reader, open_workbook_auto};
     let mut wb = open_workbook_auto(path).context("could not open the spreadsheet")?;
-    let range = wb
-        .worksheet_range_at(0)
-        .ok_or_else(|| anyhow!("the spreadsheet has no sheets"))?
-        .context("could not read the first sheet")?;
     let cell = |d: &Data| match d {
         Data::Empty | Data::Error(_) => Cell::Empty,
         Data::Bool(b) => Cell::Bool(*b),
@@ -310,21 +407,70 @@ fn read_spreadsheet(path: &Path) -> Result<Table> {
         Data::DateTime(dt) => Cell::Text(
             dt.as_datetime()
                 .map(|d| {
-                    d.format("%Y-%m-%d %H:%M:%S")
-                        .to_string()
-                        .replace(" 00:00:00", "")
+                    use chrono::Datelike;
+                    // Time-only cells sit on Excel's day zero (1899-12-31).
+                    if d.year() < 1900 {
+                        d.format("%H:%M:%S").to_string()
+                    } else {
+                        d.format("%Y-%m-%d %H:%M:%S")
+                            .to_string()
+                            .replace(" 00:00:00", "")
+                    }
                 })
                 .unwrap_or_else(|| dt.as_f64().to_string()),
         ),
         Data::DateTimeIso(s) | Data::DurationIso(s) => Cell::Text(s.clone()),
     };
-    let mut rows = range.rows();
-    let columns = rows
-        .next()
-        .map(|r| r.iter().map(|c| cell(c).text()).collect())
-        .unwrap_or_default();
-    let rows = rows.map(|r| r.iter().map(cell).collect()).collect();
-    Ok(Table { columns, rows })
+    let names = wb.sheet_names().to_vec();
+    let mut sheets = Vec::new();
+    for name in names {
+        let Ok(range) = wb.worksheet_range(&name) else {
+            continue;
+        };
+        if range.is_empty() {
+            continue;
+        }
+        let mut rows = range.rows();
+        let columns = rows
+            .next()
+            .map(|r| r.iter().map(|c| cell(c).text()).collect())
+            .unwrap_or_default();
+        let rows = rows.map(|r| r.iter().map(cell).collect()).collect();
+        sheets.push((name, Table { columns, rows }.normalize()));
+    }
+    if sheets.is_empty() {
+        bail!("the spreadsheet is empty");
+    }
+    Ok(sheets)
+}
+
+/// Spreadsheet -> tables: one output per non-empty sheet
+/// (`book_Sales.csv`, `book_Costs.csv`), or `book_converted.csv` for one sheet.
+pub fn convert_workbook(input: &Path, target: &str) -> Result<Vec<std::path::PathBuf>> {
+    let sheets = read_sheets(input)?;
+    let single = sheets.len() == 1;
+    let mut outputs = Vec::new();
+    for (name, table) in sheets {
+        let safe: String = name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let suffix = if single {
+            "_converted".to_string()
+        } else {
+            format!("_{}", safe.trim())
+        };
+        let out = super::output::reserve(input, None, &suffix, target)?;
+        write(&table, target, &name, &out)?;
+        outputs.push(out.keep());
+    }
+    Ok(outputs)
 }
 
 fn write_xlsx(t: &Table, name: &str, out: &Output) -> Result<()> {
@@ -824,6 +970,56 @@ mod tests {
         assert_eq!(t.columns, ["a", "b"]);
         let t = from_json(&serde_json::json!([["a", "b"], [1, 2]])).unwrap();
         assert_eq!(t.rows, vec![vec![Cell::Int(1), Cell::Int(2)]]);
+    }
+
+    #[test]
+    fn decodes_windows_text_and_semicolon_csv() {
+        assert_eq!(decode_text(b"caf\xe9"), "café");
+        assert_eq!(decode_text(b"\xff\xfeh\x00i\x00"), "hi");
+        assert_eq!(sniff_delimiter("name;price\n\"a;b\";1,5\nc;2,0\n"), b';');
+        assert_eq!(sniff_delimiter("a,b,c\n1,2,3\n"), b',');
+        assert_eq!(sniff_delimiter("a\tb\n1\t2\n"), b'\t');
+        let dir = TempDir::new("csv-eu").unwrap();
+        let p = dir.join("eu.csv");
+        std::fs::write(&p, b"Name;Stadt\nJ\xfcrgen;K\xf6ln\n").unwrap();
+        let t = read(&p).unwrap();
+        assert_eq!(t.columns, ["Name", "Stadt"]);
+        assert_eq!(t.rows[0][1].text(), "Köln");
+    }
+
+    #[test]
+    fn workbook_sheets_become_separate_files() {
+        use rust_xlsxwriter::Workbook;
+        let dir = TempDir::new("sheets").unwrap();
+        let path = dir.join("book.xlsx");
+        let mut wb = Workbook::new();
+        for (name, v) in [("Sales", 1.0), ("Costs", 2.0)] {
+            let s = wb.add_worksheet();
+            s.set_name(name).unwrap();
+            s.write_string(0, 0, "x").unwrap();
+            s.write_number(1, 0, v).unwrap();
+        }
+        wb.add_worksheet(); // empty sheet is skipped
+        wb.save(&path).unwrap();
+        let outs = convert_workbook(&path, "csv").unwrap();
+        let names: Vec<_> = outs
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["book_Sales.csv", "book_Costs.csv"]);
+        assert_eq!(std::fs::read_to_string(&outs[1]).unwrap(), "x\n2\n");
+    }
+
+    #[test]
+    fn flattens_nested_json_in_original_order() {
+        let t = from_json(&serde_json::json!([
+            {"name": "Ann", "address": {"city": "Pune", "zip": "411001"}, "tags": ["a", "b"]},
+            {"name": "Bo", "address": {"city": "Goa"}}
+        ]))
+        .unwrap();
+        assert_eq!(t.columns, ["name", "address.city", "address.zip", "tags"]);
+        assert_eq!(t.rows[0][3].text(), "a, b");
+        assert_eq!(t.rows[1][2], Cell::Empty);
     }
 
     #[test]

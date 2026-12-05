@@ -1,0 +1,81 @@
+html, body, #root {
+  background: var(--ws-bg);
+  overflow: auto;
+  user-select: none;
+}
+:root {
+  --ws-bg: #f5f5f7;
+  --ws-card: #fff;
+  --ws-text: #1d1d1f;
+  --ws-muted: rgba(29, 29, 31, 0.6);
+  --ws-line: rgba(0, 0, 0, 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ws-bg: #1c1c1f;
+    --ws-card: #2a2a2e;
+    --ws-text: #f5f5f7;
+    --ws-muted: rgba(245, 245, 247, 0.6);
+    --ws-line: rgba(255, 255, 255, 0.1);
+  }
+}
+.workshop {
+  padding: 20px 22px 28px;
+  color: var(--ws-text);
+  font-size: 13px;
+}
+header h1 { font-size: 20px; margin: 0 0 4px; }
+header p, .hint { color: var(--ws-muted); margin: 0; }
+section {
+  margin-top: 18px;
+  padding: 14px 16px;
+  background: var(--ws-card);
+  border: 1px solid var(--ws-line);
+  border-radius: 12px;
+}
+h2 { font-size: 13px; margin: 0 0 10px; }
+h3 { font-size: 11px; margin: 10px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ws-muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  border: 1px solid var(--ws-line);
+  background: transparent;
+  color: var(--ws-text);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.chip.small { padding: 3px 9px; font-size: 12px; }
+.chip.on { background: var(--accent); border-color: transparent; color: #fff; }
+.chip.small.on { background: var(--cat, var(--accent)); }
+.cat-photo { --cat: var(--cat-photo); }
+.cat-office { --cat: var(--cat-office); }
+.cat-video { --cat: var(--cat-video); }
+.cat-music { --cat: var(--cat-music); }
+.cat-compress { --cat: var(--cat-compress); }
+.direct { display: flex; gap: 16px; align-items: flex-start; }
+.direct-text { flex: 1; }
+.switch { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; cursor: pointer; }
+.preview { flex: none; position: relative; width: 220px; height: 220px; }
+.preview .stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 320px;
+  height: 320px;
+  margin: -160px 0 0 -160px;
+  transform: scale(0.68);
+}
+.preview .ring { animation: none; }
+ol.favourites, ol.lobby { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.fav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cat, var(--accent)) 16%, transparent);
+  cursor: grab;
+}
+.fav button { border: 0; background: none; color: var(--ws-muted); font-size: 14px; cursor: pointer; padding: 0 2px; }
+.grip { color: var(--ws-muted); font-size: 10px; letter-spacing: -2px; }

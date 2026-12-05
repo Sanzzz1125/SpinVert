@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "workshop",
+  "description": "Ring Workshop window.",
+  "windows": [
+    "workshop"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-workshop-get",
+    "allow-workshop-set"
+  ]
+}

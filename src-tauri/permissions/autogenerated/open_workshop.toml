@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-workshop"
+description = "Enables the open_workshop command without any pre-configured scope."
+commands.allow = ["open_workshop"]
+
+[[permission]]
+identifier = "deny-open-workshop"
+description = "Denies the open_workshop command without any pre-configured scope."
+commands.deny = ["open_workshop"]

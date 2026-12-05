@@ -37,6 +37,7 @@ fn pdfium() -> Result<&'static Pdfium> {
     PDFIUM
         .get_or_init(|| {
             let mut dirs = LIBRARY_DIRS.get().cloned().unwrap_or_default();
+            #[cfg(debug_assertions)]
             dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/pdfium"));
             for dir in &dirs {
                 let lib = Pdfium::pdfium_platform_library_name_at_path(dir);
@@ -52,7 +53,7 @@ fn pdfium() -> Result<&'static Pdfium> {
 
 // ---------------------------------------------------------------- PDF -> images
 
-fn open(input: &Path) -> Result<PdfDocument<'static>> {
+pub fn open(input: &Path) -> Result<PdfDocument<'static>> {
     pdfium()?
         .load_pdf_from_file(input, None)
         .map_err(|e| match e {

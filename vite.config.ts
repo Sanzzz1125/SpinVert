@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -17,5 +18,13 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: false,
+    // One page per window: the circle, the result toast, the Ring Workshop.
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, "index.html"),
+        toast: resolve(__dirname, "toast.html"),
+        workshop: resolve(__dirname, "workshop.html"),
+      },
+    },
   },
 });

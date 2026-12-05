@@ -4,9 +4,14 @@ pub mod codec;
 pub mod glass;
 pub mod keys;
 pub mod passthrough;
+pub mod paste;
 pub mod shortcut;
 pub mod spaces;
+pub mod toast;
 pub mod tray;
+pub mod updates;
+#[cfg(target_os = "macos")]
+pub mod vision;
 
 use tauri::{AppHandle, Manager, Runtime};
 

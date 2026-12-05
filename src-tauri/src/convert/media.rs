@@ -42,13 +42,17 @@ pub fn ffmpeg() -> Result<&'static Path> {
             {
                 candidates.push(dir.join(exe));
             }
-            let triple = env!("TARGET_TRIPLE");
-            let suffix = if cfg!(windows) { ".exe" } else { "" };
-            candidates.push(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("binaries")
-                    .join(format!("ffmpeg-{triple}{suffix}")),
-            );
+            // Dev builds only: the copy fetched into src-tauri/binaries.
+            #[cfg(debug_assertions)]
+            {
+                let triple = env!("TARGET_TRIPLE");
+                let suffix = if cfg!(windows) { ".exe" } else { "" };
+                candidates.push(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("binaries")
+                        .join(format!("ffmpeg-{triple}{suffix}")),
+                );
+            }
             if let Some(paths) = std::env::var_os("PATH") {
                 candidates.extend(std::env::split_paths(&paths).map(|d| d.join(exe)));
             }
@@ -78,6 +82,79 @@ fn encoders() -> &'static HashSet<String> {
     })
 }
 
+/// Filters this ffmpeg build offers (zscale/tonemap are optional in static builds).
+fn filters() -> &'static HashSet<String> {
+    static F: OnceLock<HashSet<String>> = OnceLock::new();
+    F.get_or_init(|| {
+        let Ok(bin) = ffmpeg() else {
+            return HashSet::new();
+        };
+        let mut cmd = Command::new(bin);
+        cmd.args(["-hide_banner", "-filters"]);
+        process::run(&mut cmd, Duration::from_secs(20), "ffmpeg")
+            .map(|f| {
+                f.stdout
+                    .lines()
+                    .filter_map(|l| l.split_whitespace().nth(1).map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// HDR -> SDR so iPhone videos don't look washed out after re-encoding.
+fn tonemap(p: &Probe) -> Option<&'static str> {
+    (p.hdr && filters().contains("zscale") && filters().contains("tonemap")).then_some(
+        "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p",
+    )
+}
+
+/// Tone-mapping (if needed) followed by `extra`, as one -vf chain.
+fn video_filter(p: &Probe, extra: Option<String>) -> Option<String> {
+    match (tonemap(p), extra) {
+        (Some(t), Some(e)) => Some(format!("{t},{e}")),
+        (Some(t), None) => Some(t.to_string()),
+        (None, e) => e,
+    }
+}
+
+/// Re-wrap without re-encoding when the streams already fit the container:
+/// seconds instead of minutes, no quality loss, HDR kept.
+pub fn copy_plan(input: &Path, target: &str, p: &Probe) -> Option<Vec<String>> {
+    if !p.has_video || kind::ext(input) == target {
+        return None;
+    }
+    let audio_ok = !p.has_audio || matches!(p.audio_codec.as_str(), "aac" | "mp3" | "alac");
+    match target {
+        "mp4" | "mov" if matches!(p.video_codec.as_str(), "h264" | "hevc") && audio_ok => {
+            let mut a = s(&[
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a?",
+                "-c",
+                "copy",
+                "-movflags",
+                "+faststart",
+            ]);
+            if p.video_codec == "hevc" {
+                // Apple players need the hvc1 tag for HEVC.
+                a.extend(s(&["-tag:v", "hvc1"]));
+            }
+            Some(a)
+        }
+        "mkv"
+            if matches!(
+                p.video_codec.as_str(),
+                "h264" | "hevc" | "vp9" | "av1" | "mpeg4"
+            ) =>
+        {
+            Some(s(&["-map", "0:v", "-map", "0:a?", "-c", "copy"]))
+        }
+        _ => None,
+    }
+}
+
 fn has(encoder: &str) -> bool {
     encoders().contains(encoder)
 }
@@ -100,6 +177,12 @@ pub struct Probe {
     pub has_video: bool,
     pub has_audio: bool,
     pub audio_codec: String,
+    /// Album art embedded in an audio file.
+    pub has_cover: bool,
+    /// First video codec, e.g. "h264", "hevc".
+    pub video_codec: String,
+    /// HDR (PQ or HLG) video, as iPhones record by default.
+    pub hdr: bool,
     /// Bits per second of the whole file, when ffmpeg reports it.
     pub bitrate: u64,
 }
@@ -138,9 +221,17 @@ pub fn parse_probe(stderr: &str) -> Probe {
         } else if l.starts_with("Stream #0") && l.contains(": Video: ") && !p.has_video {
             // Cover art in audio files is reported as a video stream too.
             if l.contains("attached pic") {
+                p.has_cover = true;
                 continue;
             }
             p.has_video = true;
+            p.video_codec = l
+                .split(": Video: ")
+                .nth(1)
+                .and_then(|r| r.split([' ', ',']).next())
+                .unwrap_or("")
+                .to_string();
+            p.hdr = l.contains("smpte2084") || l.contains("arib-std-b67");
             for part in l.split([',', ' ']) {
                 if let Some((w, h)) = part.split_once('x')
                     && let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>())
@@ -267,6 +358,9 @@ pub fn plan(input: &Path, target: &str, p: &Probe) -> Result<(Vec<String>, Strin
     let mut a: Vec<String> = Vec::new();
     let (ext, suffix): (String, &'static str) = match target {
         "mp4" | "mov" if video => {
+            if let Some(f) = video_filter(p, None) {
+                a.extend(s(&["-vf", &f]));
+            }
             a.extend(h264_args(23));
             a.extend(aac_args(160));
             a.extend(s(&["-movflags", "+faststart"]));
@@ -300,6 +394,9 @@ pub fn plan(input: &Path, target: &str, p: &Probe) -> Result<(Vec<String>, Strin
             ("webm".into(), "_converted")
         }
         "mkv" if video => {
+            if let Some(f) = video_filter(p, None) {
+                a.extend(s(&["-vf", &f]));
+            }
             a.extend(h264_args(23));
             a.extend(aac_args(160));
             ("mkv".into(), "_converted")
@@ -332,7 +429,7 @@ pub fn plan(input: &Path, target: &str, p: &Probe) -> Result<(Vec<String>, Strin
         }
         "1080p" | "720p" if video => {
             let short = if target == "1080p" { 1080 } else { 720 };
-            if let Some(f) = scale_filter(p, short) {
+            if let Some(f) = video_filter(p, scale_filter(p, short)) {
                 a.extend(s(&["-vf", &f]));
             }
             a.extend(h264_args(23));
@@ -359,7 +456,25 @@ pub fn plan(input: &Path, target: &str, p: &Probe) -> Result<(Vec<String>, Strin
             }
         }
         t if AUDIO_TARGETS.contains(&t) && p.has_audio => {
-            a.extend(s(&["-vn", "-map_metadata", "0"]));
+            // Keep song tags, and album art where the format can hold it.
+            if p.has_cover && matches!(t, "mp3" | "m4a" | "flac") {
+                a.extend(s(&[
+                    "-map",
+                    "0:a:0",
+                    "-map",
+                    "0:v:0",
+                    "-c:v",
+                    "copy",
+                    "-disposition:v:0",
+                    "attached_pic",
+                ]));
+            } else {
+                a.push("-vn".into());
+            }
+            a.extend(s(&["-map_metadata", "0"]));
+            if t == "mp3" {
+                a.extend(s(&["-id3v2_version", "3"]));
+            }
             match t {
                 "mp3" => a.extend(s(&["-c:a", first_available(&["libmp3lame"]), "-q:a", "2"])),
                 "wav" => a.extend(s(&["-c:a", "pcm_s16le"])),
@@ -392,7 +507,12 @@ pub fn convert(input: &Path, target: &str, progress: ProgressFn) -> Result<Produ
     } else {
         p.duration
     };
-    run_ffmpeg(input, &args, out.path(), clip, progress)?;
+    // Try a lossless re-wrap first; re-encode only if that fails.
+    let copied = copy_plan(input, target, &p)
+        .is_some_and(|copy| run_ffmpeg(input, &copy, out.path(), clip, progress).is_ok());
+    if !copied {
+        run_ffmpeg(input, &args, out.path(), clip, progress)?;
+    }
     let note = (target == "gif" && p.duration > GIF_MAX_SECONDS)
         .then(|| format!("GIF of the first {GIF_MAX_SECONDS:.0} s"));
     Ok(Produced {
@@ -429,6 +549,26 @@ mod tests {
         assert!(p.has_video && p.has_audio);
         assert_eq!(p.audio_codec, "aac");
         assert_eq!(p.bitrate, 8_123_000);
+        assert_eq!(p.video_codec, "h264");
+        assert!(!p.hdr);
+        let hdr = parse_probe(
+            "  Stream #0:0: Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 3840x2160",
+        );
+        assert!(hdr.hdr && hdr.video_codec == "hevc");
+        // MOV (H.264 + AAC) -> MP4 is a lossless re-wrap; MP4 -> MP4 is not.
+        assert!(copy_plan(Path::new("/x/a.mov"), "mp4", &p).is_some());
+        assert!(copy_plan(Path::new("/x/a.mp4"), "mp4", &p).is_none());
+        assert!(copy_plan(Path::new("/x/a.mov"), "webm", &p).is_none());
+        let tagged = copy_plan(
+            Path::new("/x/a.mov"),
+            "mp4",
+            &Probe {
+                video_codec: "hevc".into(),
+                ..p.clone()
+            },
+        )
+        .unwrap();
+        assert!(tagged.contains(&"hvc1".to_string()));
     }
 
     #[test]
@@ -436,7 +576,15 @@ mod tests {
         let p = parse_probe(
             "  Duration: 00:03:00.00, start: 0.0, bitrate: 320 kb/s\n  Stream #0:0: Audio: mp3, 44100 Hz, stereo, fltp, 320 kb/s\n  Stream #0:1: Video: mjpeg (Baseline), yuvj420p, 600x600, 90k tbr (attached pic)",
         );
-        assert!(p.has_audio && !p.has_video);
+        assert!(p.has_audio && !p.has_video && p.has_cover);
+        let (args, _, _) = plan(Path::new("/x/song.flac"), "mp3", &p).unwrap();
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["-disposition:v:0", "attached_pic"]),
+            "keeps cover: {args:?}"
+        );
+        let (args, _, _) = plan(Path::new("/x/song.flac"), "ogg", &p).unwrap();
+        assert!(args.contains(&"-vn".to_string()));
     }
 
     #[test]
@@ -477,7 +625,9 @@ mod tests {
             has_video: true,
             has_audio: true,
             audio_codec: "aac".into(),
+            has_cover: false,
             bitrate: 0,
+            ..Default::default()
         };
         let input = Path::new("/x/clip.mov");
         assert_eq!(plan(input, "mute", &v).unwrap().1, "mov");

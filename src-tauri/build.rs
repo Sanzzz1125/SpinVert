@@ -13,6 +13,14 @@ fn main() {
             "convert_batch",
             "compress_estimate",
             "option_key_down",
+            "missing_models",
+            "download_models",
+            "workshop_get",
+            "workshop_set",
+            "open_workshop",
+            "show_toast",
+            "hide_toast",
+            "paste_clipboard",
         ]),
     ))
     .expect("failed to run tauri-build");

@@ -47,7 +47,7 @@ describe("RingNavigator", () => {
     nav.move(...point(photo, indexOf(photo, "photo-tools")), 10); // Tools
     const tools = nav.snapshot().view;
     expect(tools.ring.id).toBe("photo-tools");
-    nav.move(...point(tools, indexOf(tools, "upscale")), 20);
+    nav.move(...point(tools, indexOf(tools, "square")), 20);
     nav.move(...point(tools, indexOf(tools, "back")), 30);
     expect(nav.snapshot().view.ring.id).toBe("photo");
     expect(nav.snapshot().view.start).toBeCloseTo(photo.start, 10);

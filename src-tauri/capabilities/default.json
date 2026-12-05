@@ -13,6 +13,12 @@
     "allow-set-ring-open",
     "allow-convert-batch",
     "allow-compress-estimate",
-    "allow-option-key-down"
+    "allow-option-key-down",
+    "allow-missing-models",
+    "allow-download-models",
+    "allow-workshop-get",
+    "allow-open-workshop",
+    "allow-show-toast",
+    "allow-paste-clipboard"
   ]
 }

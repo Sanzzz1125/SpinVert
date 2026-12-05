@@ -1,7 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { App } from "./app/App";
+import { applyWorkshop, type WorkshopConfig } from "./rings/rings";
+import { workshopGet } from "./shared/api";
 import "./app/app.css";
 import "./rings/ring.css";
 
@@ -15,6 +18,10 @@ invoke<boolean>("native_glass")
     else delete root.dataset.nativeGlass;
   })
   .catch(() => delete root.dataset.nativeGlass);
+
+// Ring Workshop settings: load now, re-apply whenever the Workshop saves.
+void workshopGet().then((c) => applyWorkshop(c as Partial<WorkshopConfig> | null));
+void listen<Partial<WorkshopConfig>>("workshop-changed", (e) => applyWorkshop(e.payload));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

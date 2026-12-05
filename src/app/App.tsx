@@ -1,10 +1,11 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Ring } from "../rings/Ring";
 import { isTarget, type Item } from "../rings/rings";
 import { formatBytes } from "../shared/api";
 import { ProgressArc } from "./ProgressArc";
 import { doneSummary, useConversion } from "./useConversion";
+import { usePastePicker } from "./usePastePicker";
 import { useRingDrag } from "./useRingDrag";
 import { useWindowDrag } from "./useWindowDrag";
 
@@ -16,13 +17,25 @@ const WINDOWS = navigator.userAgent.includes("Windows");
 const ALT_HINT = MAC ? " · hold ⌥" : WINDOWS ? " · hold Alt" : "";
 
 export function App() {
-  const { job, start, dismiss } = useConversion();
+  const { job, start, dismiss, acceptDownload } = useConversion();
 
   const onDrop = useCallback(
     (paths: string[], item: Item) => start(paths, item.id, plain(item.label)),
     [start],
   );
-  const { nav, fileCount, estimates, bytesBefore } = useRingDrag(onDrop);
+  const drag = useRingDrag(onDrop);
+  const onPasteError = useCallback((message: string) => setPasteError(message), []);
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pasteError) return;
+    const t = window.setTimeout(() => setPasteError(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [pasteError]);
+  const picker = usePastePicker(onDrop, onPasteError);
+  // A drag wins over a paste picker if both happen.
+  const nav = drag.nav ?? picker.nav;
+  const fileCount = drag.nav ? drag.fileCount : picker.count;
+  const { estimates, bytesBefore } = drag;
 
   // Size estimates under each compress slice.
   const subs = useMemo(() => {
@@ -37,14 +50,16 @@ export function App() {
   }, [nav, estimates]);
 
   const onClick = useCallback(() => {
-    if (job.phase === "done") {
+    if (job.phase === "needs-model") {
+      acceptDownload();
+    } else if (job.phase === "done") {
       void revealItemInDir(job.result.outputs[0]);
       dismiss();
     } else if (job.phase === "failed") {
       dismiss();
     }
-  }, [job, dismiss]);
-  const drag = useWindowDrag(onClick);
+  }, [job, dismiss, acceptDownload]);
+  const windowDrag = useWindowDrag(onClick);
 
   let title = "Drop";
   let sub: string | null = null;
@@ -62,9 +77,22 @@ export function App() {
       title = isTarget(hovered) ? `→ ${plain(hovered.label)}` : nav.view.ring.name;
       sub = files(fileCount) + (nav.view.ring.id === "lobby" ? ALT_HINT : "");
     }
+  } else if (pasteError) {
+    title = "Can't paste";
+    sub = pasteError;
+    state = "failed";
   } else if (job.phase === "working") {
     title = `→ ${job.label}`;
     sub = job.detail ?? files(job.count);
+    state = "working";
+  } else if (job.phase === "needs-model") {
+    title = `Get ${formatBytes(job.bytes)}?`;
+    sub = "one-time AI download · click";
+    tooltip = "This feature needs an AI model. It downloads once, then works offline.";
+    state = "prompt";
+  } else if (job.phase === "downloading") {
+    title = "Downloading";
+    sub = job.progress === null ? "AI model" : `${Math.round(job.progress * 100)}%`;
     state = "working";
   } else if (job.phase === "done") {
     title = "Done ✓";
@@ -79,10 +107,16 @@ export function App() {
   }
 
   return (
-    <main className="stage">
+    <main
+      className="stage"
+      onPointerMove={picker.active ? picker.onPointerMove : undefined}
+      onClick={picker.active ? picker.onClick : undefined}
+    >
       {nav && <Ring view={nav.view} hovered={nav.hovered} subs={subs} />}
-      {!nav && job.phase === "working" && <ProgressArc value={job.progress} />}
-      <div className={["core", nav && "dragging", state].filter(Boolean).join(" ")} title={tooltip} {...drag}>
+      {!nav && (job.phase === "working" || job.phase === "downloading") && (
+        <ProgressArc value={job.progress} />
+      )}
+      <div className={["core", nav && "dragging", state].filter(Boolean).join(" ")} title={tooltip} {...(picker.active ? {} : windowDrag)}>
         <span className={title.length > 10 ? "core-title long" : "core-title"}>{title}</span>
         {sub && <span className="core-sub">{sub}</span>}
       </div>

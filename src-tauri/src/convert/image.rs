@@ -38,6 +38,26 @@ pub const AVIF_QUALITY: u8 = 72;
 const AVIF_SPEED: u8 = 7;
 const ICO_SIZES: &[u32] = &[16, 24, 32, 48, 64, 128, 256];
 
+/// Settings: JPEG quality and the longest side for converted photos (0 = keep).
+static QUALITY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(JPEG_QUALITY);
+static MAX_SIDE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_defaults(jpg_quality: u8, max_side: u32) {
+    QUALITY.store(
+        jpg_quality.clamp(10, 100),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    MAX_SIDE.store(max_side, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Apply the default resize setting to a photo being converted.
+pub fn apply_default_resize(img: DynamicImage) -> DynamicImage {
+    match MAX_SIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => img,
+        max => fit_within(&img, max),
+    }
+}
+
 pub fn is_target(target: &str) -> bool {
     TARGETS.contains(&target)
 }
@@ -148,9 +168,20 @@ pub fn encode_to_vec_q(img: &DynamicImage, target: &str, quality: Option<u8>) ->
                 bail!("too large for JPEG ({w}x{h}, the limit is 65535 px)");
             }
             let rgb = flatten(img);
-            let mut enc =
-                jpeg_encoder::Encoder::new(&mut buf, quality.unwrap_or(JPEG_QUALITY).clamp(1, 100));
-            enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_2_0);
+            let mut enc = jpeg_encoder::Encoder::new(
+                &mut buf,
+                quality
+                    .unwrap_or_else(|| QUALITY.load(std::sync::atomic::Ordering::Relaxed))
+                    .clamp(1, 100),
+            );
+            // Screenshots and graphics keep full colour detail (no smeared red
+            // text); photos use 4:2:0, which nobody can see and saves ~25%.
+            // Compression levels (explicit quality) always favour size.
+            enc.set_sampling_factor(if quality.is_none() && is_graphic(&rgb) {
+                jpeg_encoder::SamplingFactor::R_4_4_4
+            } else {
+                jpeg_encoder::SamplingFactor::R_4_2_0
+            });
             enc.set_optimized_huffman_tables(true);
             enc.encode(
                 rgb.as_raw(),
@@ -238,6 +269,24 @@ fn eight_bit(img: &DynamicImage) -> DynamicImage {
     } else {
         DynamicImage::ImageRgb8(img.to_rgb8())
     }
+}
+
+/// Flat-colour images (screenshots, slides, logos) reuse few colours;
+/// photos almost never repeat one. Samples up to ~40k pixels.
+pub fn is_graphic(rgb: &RgbImage) -> bool {
+    let (w, h) = (rgb.width(), rgb.height());
+    let step = ((u64::from(w) * u64::from(h) / 40_000) as f64)
+        .sqrt()
+        .max(1.0) as u32;
+    let mut seen = std::collections::HashSet::new();
+    let mut sampled = 0u32;
+    for y in (0..h).step_by(step as usize) {
+        for x in (0..w).step_by(step as usize) {
+            seen.insert(rgb.get_pixel(x, y).0);
+            sampled += 1;
+        }
+    }
+    sampled > 0 && (seen.len() as f64) < f64::from(sampled) * 0.2
 }
 
 /// Composite onto white for formats without transparency (JPEG).
@@ -360,6 +409,26 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tells_graphics_from_photos() {
+        let flat = RgbImage::from_fn(300, 200, |x, _| {
+            if x < 150 {
+                image::Rgb([255, 0, 0])
+            } else {
+                image::Rgb([255, 255, 255])
+            }
+        });
+        assert!(is_graphic(&flat));
+        let photo = RgbImage::from_fn(300, 200, |x, y| {
+            image::Rgb([
+                (x * 7 + y * 3) as u8,
+                ((y * 5) ^ x) as u8,
+                (x * y % 251) as u8,
+            ])
+        });
+        assert!(!is_graphic(&photo));
     }
 
     #[test]

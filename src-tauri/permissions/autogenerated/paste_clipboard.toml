@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paste-clipboard"
+description = "Enables the paste_clipboard command without any pre-configured scope."
+commands.allow = ["paste_clipboard"]
+
+[[permission]]
+identifier = "deny-paste-clipboard"
+description = "Denies the paste_clipboard command without any pre-configured scope."
+commands.deny = ["paste_clipboard"]

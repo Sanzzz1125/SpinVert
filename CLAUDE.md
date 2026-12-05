@@ -85,10 +85,26 @@ Ring gallery for visual review: http://localhost:1420/src/debug/gallery.html
 3 Office and data via LibreOffice/calamine                  <- done
 4 Video/audio via ffmpeg sidecar                           <- done (live ffmpeg test pending: cargo test -- --ignored)
 5 Alt compress ring with live estimates                     <- done
-6 Transcribe (Whisper)
-7 AI upscale + remove BG (models on demand)
-8 Toast, history/Undo, settings, paste, Ring Workshop
-9 CI, release builds, updater, Homebrew cask, README
+6 Transcribe (Whisper)                                      <- done
+7 AI upscale + remove BG (models on demand)                 <- done
+8 Toast, history/Undo, settings, paste, Ring Workshop       <- done
+9 CI, release builds, updater, Homebrew cask, README         <- done (GitHub: Sanzzz1125/spinvert)
+Quality pass 1 <- done: PDF->Word/MD/HTML/TXT layout engine (pdf_word.rs),
+  natural page order, 4:4:4 JPEG for graphics, album art kept, CSV
+  separator/encoding sniffing, one file per spreadsheet sheet, Orbit icons
+  (scripts/make-icons.mjs).
+Quality pass 2 <- done: native DOCX->MD/HTML/TXT (docx_read.rs), native
+  MD->DOCX (md_word.rs; MD->PDF/ODT/RTF/EPUB go through it), PDF->XLSX/CSV,
+  PDF compress for ICC images, MOV/MKV->MP4 stream copy + HDR tone-map,
+  nested JSON flattening with key order kept, ligature-safe PDF words.
+Quality pass 3 <- done: OCR for scanned PDFs (Apple Vision, per-word boxes,
+  table lines found in pixels), PDF compress by real drawn size, Remove BG
+  Clear/White/Cropped + edge cleanup, Accurate transcription setting
+  (large-v3-turbo), end-to-end corpus tests (src/convert/corpus.rs).
+Still to do (wait for the user): live ffmpeg tests (user runs last),
+  TAURI_SIGNING_PRIVATE_KEY repo secret, demo GIF,
+  High-quality upscale via CoreML (tract too slow for x4plus),
+  OCR on Windows/Linux.
 Later: folder drops, batch rename, screenshot -> text, chained conversions,
 Photo Editor, local summaries.
 

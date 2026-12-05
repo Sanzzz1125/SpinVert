@@ -4,7 +4,7 @@
 //! copied and the note says "Already compact".
 
 use std::{
-    io::{Read, Write},
+    io::Write,
     path::Path,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -113,12 +113,16 @@ impl Level {
     /// PDF/Office embedded images: max pixels on the long side, JPEG quality.
     fn embedded(self) -> Option<(u32, u8)> {
         // Long side of a page at the level's DPI (11 inches).
-        let at = |dpi: u32| dpi * 11;
+        self.dpi().map(|(dpi, q)| (dpi * 11, q))
+    }
+
+    /// Target resolution for embedded photos, and JPEG quality.
+    fn dpi(self) -> Option<(u32, u8)> {
         match self {
-            Level::Light => Some((at(200), 85)),
-            Level::Balanced | Level::Half | Level::P1080 => Some((at(150), 75)),
-            Level::Strong | Level::P720 => Some((at(110), 65)),
-            Level::Extreme => Some((at(72), 50)),
+            Level::Light => Some((200, 85)),
+            Level::Balanced | Level::Half | Level::P1080 => Some((150, 75)),
+            Level::Strong | Level::P720 => Some((110, 65)),
+            Level::Extreme => Some((72, 50)),
             Level::Lossless => None,
         }
     }
@@ -295,10 +299,28 @@ fn compress_pdf(bytes: &[u8], level: Level) -> Result<Vec<u8>> {
     if doc.is_encrypted() {
         bail!("this PDF is password-protected");
     }
-    if let Some((max_px, quality)) = level.embedded() {
-        for obj in doc.objects.values_mut() {
-            if let Object::Stream(stream) = obj {
-                let _ = recompress_pdf_image(stream, max_px, quality);
+    if let (Some((max_px, quality)), Some((dpi, _))) = (level.embedded(), level.dpi()) {
+        // How big each photo is actually drawn, so a small logo isn't kept
+        // at full-page resolution (and a full-bleed photo keeps its detail).
+        let shown = displayed_sizes(&doc);
+        // Pass 1: colour channels of every image, resolving ICC profiles
+        // (most real PDFs tag photos with one).
+        let channels: std::collections::HashMap<lopdf::ObjectId, usize> = doc
+            .objects
+            .iter()
+            .filter_map(|(id, obj)| {
+                let Object::Stream(st) = obj else { return None };
+                let cs = st.dict.get(b"ColorSpace").ok()?;
+                image_channels(&doc, cs).map(|n| (*id, n))
+            })
+            .collect();
+        // Pass 2: recompress the photos.
+        for (id, obj) in doc.objects.iter_mut() {
+            if let (Object::Stream(stream), Some(&n)) = (obj, channels.get(id)) {
+                let target = shown.get(id).map_or(max_px, |pts| {
+                    ((pts / 72.0) * dpi as f32).ceil().max(64.0) as u32
+                });
+                let _ = recompress_pdf_image(stream, n, target, quality);
             }
         }
     }
@@ -313,8 +335,112 @@ fn compress_pdf(bytes: &[u8], level: Level) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Longest drawn side, in points, of every image placed directly on a page
+/// (largest placement wins). Follows q/Q and cm to know each image's size.
+fn displayed_sizes(doc: &Document) -> std::collections::HashMap<lopdf::ObjectId, f32> {
+    use lopdf::content::Content;
+    type M = [f32; 6];
+    let mul = |m: &M, n: &M| -> M {
+        [
+            m[0] * n[0] + m[1] * n[2],
+            m[0] * n[1] + m[1] * n[3],
+            m[2] * n[0] + m[3] * n[2],
+            m[2] * n[1] + m[3] * n[3],
+            m[4] * n[0] + m[5] * n[2] + n[4],
+            m[4] * n[1] + m[5] * n[3] + n[5],
+        ]
+    };
+    let mut out: std::collections::HashMap<lopdf::ObjectId, f32> = Default::default();
+    for (_, page) in doc.get_pages() {
+        // Name -> image object for this page's XObjects.
+        let mut names: std::collections::HashMap<Vec<u8>, lopdf::ObjectId> = Default::default();
+        if let Ok((direct, ids)) = doc.get_page_resources(page) {
+            let mut dicts: Vec<&lopdf::Dictionary> = direct.into_iter().collect();
+            dicts.extend(ids.iter().filter_map(|id| doc.get_dictionary(*id).ok()));
+            for res in dicts {
+                let xo = match res.get(b"XObject") {
+                    Ok(Object::Dictionary(d)) => Some(d),
+                    Ok(Object::Reference(r)) => doc.get_dictionary(*r).ok(),
+                    _ => None,
+                };
+                for (name, obj) in xo.into_iter().flat_map(|d| d.iter()) {
+                    if let Object::Reference(id) = obj {
+                        names.insert(name.clone(), *id);
+                    }
+                }
+            }
+        }
+        let Ok(content) = Content::decode(&doc.get_page_content(page)) else {
+            continue;
+        };
+        let mut ctm: M = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let mut stack: Vec<M> = Vec::new();
+        for op in content.operations {
+            match op.operator.as_str() {
+                "q" => stack.push(ctm),
+                "Q" => ctm = stack.pop().unwrap_or(ctm),
+                "cm" if op.operands.len() == 6 => {
+                    let v: Vec<f32> = op
+                        .operands
+                        .iter()
+                        .map(|o| o.as_float().unwrap_or(0.0))
+                        .collect();
+                    ctm = mul(&[v[0], v[1], v[2], v[3], v[4], v[5]], &ctm);
+                }
+                "Do" => {
+                    if let Some(id) = op
+                        .operands
+                        .first()
+                        .and_then(|o| o.as_name().ok())
+                        .and_then(|n| names.get(n))
+                    {
+                        let w = ctm[0].hypot(ctm[1]);
+                        let h = ctm[2].hypot(ctm[3]);
+                        let long = w.max(h);
+                        let e = out.entry(*id).or_insert(0.0);
+                        *e = e.max(long);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// 3 for RGB, 1 for gray (device or ICC-based), None for anything else
+/// (CMYK, indexed, separations) which is left untouched.
+fn image_channels(doc: &Document, cs: &Object) -> Option<usize> {
+    let resolve = |o: &Object| -> Option<Object> {
+        match o {
+            Object::Reference(r) => doc.get_object(*r).ok().cloned(),
+            other => Some(other.clone()),
+        }
+    };
+    match resolve(cs)? {
+        Object::Name(n) if n == b"DeviceRGB" || n == b"CalRGB" => Some(3),
+        Object::Name(n) if n == b"DeviceGray" || n == b"CalGray" => Some(1),
+        Object::Array(a) if a.len() == 2 && a[0].as_name().is_ok_and(|n| n == b"ICCBased") => {
+            let Object::Stream(icc) = resolve(&a[1])? else {
+                return None;
+            };
+            match icc.dict.get(b"N").and_then(Object::as_i64).ok()? {
+                3 => Some(3),
+                1 => Some(1),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Returns Ok(true) if the stream was replaced with a smaller JPEG.
-fn recompress_pdf_image(stream: &mut lopdf::Stream, max_px: u32, quality: u8) -> Result<bool> {
+fn recompress_pdf_image(
+    stream: &mut lopdf::Stream,
+    channels: usize,
+    max_px: u32,
+    quality: u8,
+) -> Result<bool> {
     let d = &stream.dict;
     let is_image = d
         .get(b"Subtype")
@@ -329,15 +455,8 @@ fn recompress_pdf_image(stream: &mut lopdf::Stream, max_px: u32, quality: u8) ->
         .get(b"BitsPerComponent")
         .and_then(Object::as_i64)
         .unwrap_or(8);
-    let cs = d
-        .get(b"ColorSpace")
-        .and_then(Object::as_name)
-        .unwrap_or(b"");
-    let channels = match cs {
-        b"DeviceRGB" => 3,
-        b"DeviceGray" => 1,
-        _ => return Ok(false), // ICC, CMYK, indexed: leave alone
-    };
+    // The colour space (and its ICC profile) stays as it is; a JPEG with
+    // the same channel count is valid under it.
     let filter = match d.get(b"Filter") {
         Ok(Object::Name(n)) => n.clone(),
         Ok(Object::Array(a)) if a.len() == 1 => {
@@ -432,8 +551,7 @@ fn compress_zip(input: &Path, level: Level) -> Result<Vec<u8>> {
             && (lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".png"));
 
         if is_picture && level != Level::Lossless {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
+            let data = super::temp::read_capped(&mut entry)?;
             let smaller =
                 shrink_embedded_picture(&data, &lower, level).filter(|n| n.len() < data.len());
             let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -443,8 +561,7 @@ fn compress_zip(input: &Path, level: Level) -> Result<Vec<u8>> {
             // ODF/EPUB: must stay first and uncompressed.
             out.raw_copy_file(entry)?;
         } else if entry.compression() == CompressionMethod::Stored && !entry.is_dir() {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
+            let data = super::temp::read_capped(&mut entry)?;
             let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
             out.start_file(name, opts)?;
             out.write_all(&data)?;
@@ -741,6 +858,7 @@ fn estimate_media(p: &media::Probe, level: Level, size: u64) -> u64 {
 mod tests {
     use super::*;
     use crate::convert::temp::TempDir;
+    use std::io::Read;
 
     fn photo(dir: &TempDir) -> std::path::PathBuf {
         let path = dir.join("photo.jpg");
@@ -797,6 +915,78 @@ mod tests {
         assert_eq!(
             std::fs::read(&made.outputs[0]).unwrap(),
             std::fs::read(&input).unwrap()
+        );
+    }
+
+    #[test]
+    fn pdf_photos_with_icc_profiles_are_compressed() {
+        let dir = TempDir::new("compress-icc").unwrap();
+        let input = photo(&dir);
+        let plain = super::super::pdf::from_images(&[input], &noop)
+            .unwrap()
+            .outputs
+            .remove(0);
+        // Re-tag the photo with an ICC-based RGB colour space, as cameras and
+        // design apps do.
+        let mut doc = Document::load(&plain).unwrap();
+        let icc = doc.add_object(lopdf::Stream::new(
+            lopdf::dictionary! { "N" => 3 },
+            vec![0u8; 16],
+        ));
+        for obj in doc.objects.values_mut() {
+            if let Object::Stream(st) = obj
+                && st
+                    .dict
+                    .get(b"Subtype")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|n| n == b"Image")
+            {
+                st.dict.set(
+                    "ColorSpace",
+                    vec![Object::Name(b"ICCBased".to_vec()), Object::Reference(icc)],
+                );
+            }
+        }
+        let tagged = dir.join("tagged.pdf");
+        doc.save(&tagged).unwrap();
+        let before = img::file_size(&tagged);
+        let made = run(&tagged, Level::Extreme, &noop).unwrap();
+        assert!(made.note.is_none(), "should not be 'Already compact'");
+        assert!(img::file_size(&made.outputs[0]) < before / 2);
+    }
+
+    #[test]
+    fn photos_are_sized_by_how_big_they_are_drawn() {
+        let dir = TempDir::new("compress-dpi").unwrap();
+        let input = photo(&dir); // 2400 x 1600 px
+        let pdf = super::super::pdf::from_images(&[input], &noop)
+            .unwrap()
+            .outputs
+            .remove(0);
+        // Our image pages draw the photo 842 pt wide: at 72 DPI that is 842 px.
+        let shown = displayed_sizes(&Document::load(&pdf).unwrap());
+        assert_eq!(shown.len(), 1);
+        assert!((shown.values().next().unwrap() - 842.0).abs() < 1.0);
+        let made = run(&pdf, Level::Extreme, &noop).unwrap();
+        let doc = Document::load(&made.outputs[0]).unwrap();
+        let width = doc
+            .objects
+            .values()
+            .find_map(|o| match o {
+                Object::Stream(s)
+                    if s.dict
+                        .get(b"Subtype")
+                        .and_then(Object::as_name)
+                        .is_ok_and(|n| n == b"Image") =>
+                {
+                    s.dict.get(b"Width").and_then(Object::as_i64).ok()
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            width, 842,
+            "72 DPI at its drawn size, not an assumed page size"
         );
     }
 

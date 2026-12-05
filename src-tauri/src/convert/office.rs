@@ -142,9 +142,22 @@ pub fn convert_to_temp(input: &Path, target: &str) -> Result<(TempDir, PathBuf)>
     Ok((work, produced))
 }
 
-/// Shared private profile: first run creates it (slow), later runs reuse it.
+/// Spinvert's own LibreOffice profile: first run creates it (slow), later
+/// runs reuse it. Kept in the user's cache folder, never in a shared /tmp
+/// where another account could plant settings or macros.
 fn profile_dir() -> PathBuf {
-    std::env::temp_dir().join("spinvert-libreoffice-profile")
+    let base = if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches"))
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+    };
+    base.unwrap_or_else(std::env::temp_dir)
+        .join("app.spinvert.desktop")
+        .join("libreoffice-profile")
 }
 
 fn file_url(path: &Path) -> String {

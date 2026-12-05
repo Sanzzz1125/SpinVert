@@ -5,18 +5,26 @@
 //! transcribe -> compress -> video/audio -> office -> data/docs -> tools ->
 //! image encode (PDF input -> one image per page).
 
+pub mod ai;
 pub mod compress;
+#[cfg(test)]
+mod corpus;
 pub mod data;
 pub mod docs;
+pub mod docx_read;
 pub mod image;
 pub mod kind;
+pub mod md_word;
 pub mod media;
 pub mod office;
 pub mod output;
 pub mod pdf;
+pub mod pdf_word;
 pub mod pool;
 pub mod process;
 pub mod temp;
+pub mod tools;
+pub mod transcribe;
 
 use std::{
     path::{Path, PathBuf},
@@ -82,9 +90,11 @@ pub type ProgressFn<'a> = &'a (dyn Fn(u32, u32, &'static str) + Sync);
 
 #[tauri::command]
 pub async fn convert_batch(
+    app: tauri::AppHandle,
     grants: State<'_, Grants>,
     paths: Vec<String>,
     format: String,
+    label: Option<String>,
     on_progress: Channel<Progress>,
 ) -> Result<BatchResult, String> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
@@ -97,13 +107,23 @@ pub async fn convert_batch(
             display_name(p)
         ));
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         run_batch(&paths, &format, &|p| {
             let _ = on_progress.send(p);
         })
     })
     .await
-    .map_err(|e| format!("Conversion stopped unexpectedly: {e}"))
+    .map_err(|e| format!("Conversion stopped unexpectedly: {e}"))?;
+    if !result.outputs.is_empty() {
+        crate::state::history::record(
+            label.as_deref().unwrap_or("Convert"),
+            &result.outputs,
+            result.bytes_before,
+            result.bytes_after,
+        );
+        crate::platform::tray::refresh(&app);
+    }
+    Ok(result)
 }
 
 /// Live size estimates for the compress ring, streamed per level.
@@ -160,13 +180,16 @@ pub fn run_batch(paths: &[PathBuf], format: &str, send: &(dyn Fn(Progress) + Syn
 
     let outcomes: Vec<(PathBuf, Result<Produced>)> =
         if format == "pdf" && paths.len() > 1 && paths.iter().all(|p| kind::of(p) == Kind::Image) {
-            // Several photos dropped on PDF -> ONE merged document.
+            // Several photos dropped on PDF -> ONE merged document, pages in
+            // name order (scan 2 before scan 10), not the order Finder dropped them.
+            let mut ordered = paths.to_vec();
+            ordered.sort_by(|a, b| natural_cmp(&display_name(a), &display_name(b)));
             let report = |d, t, u| reporter.report(d, t, u);
             let merged = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                pdf::from_images(paths, &report)
+                pdf::from_images(&ordered, &report)
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("internal error while making the PDF")));
-            vec![(paths[0].clone(), merged)]
+            vec![(ordered[0].clone(), merged)]
         } else {
             let single = paths.len() == 1;
             let total = paths.len() as u32;
@@ -175,7 +198,9 @@ pub fn run_batch(paths: &[PathBuf], format: &str, send: &(dyn Fn(Progress) + Syn
             let media = paths
                 .iter()
                 .any(|p| matches!(kind::of(p), Kind::Video | Kind::Audio));
-            let workers = if media {
+            let workers = if transcribe::is_target(format) || ai::is_target(format) {
+                1
+            } else if media {
                 pool::workers(paths.len()).min(2)
             } else {
                 pool::workers(paths.len())
@@ -240,7 +265,13 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         Ok(Produced::one(out.keep()))
     };
 
-    // Compress levels come first: they apply to every kind.
+    // Transcription first, then compress levels: they apply to every kind.
+    if transcribe::is_target(target) {
+        if !matches!(kind, Kind::Video | Kind::Audio) {
+            bail!("only audio and video can be transcribed");
+        }
+        return transcribe::run(input, target, progress);
+    }
     if let Some(level) = compress::Level::parse(target) {
         return compress::run(input, level, progress);
     }
@@ -248,9 +279,18 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
     match (kind, target) {
         // ---- video and audio (ffmpeg)
         (Kind::Video | Kind::Audio, t) if media::is_target(t) => media::convert(input, t, progress),
+        // ---- photo tools and AI
+        (Kind::Image, "upscale-2x") => ai::upscale(input, 2, progress),
+        (Kind::Image, "upscale-4x") => ai::upscale(input, 4, progress),
+        (Kind::Image, t) if ai::Backdrop::parse(t).is_some() => ai::remove_background(
+            input,
+            ai::Backdrop::parse(t).unwrap_or(ai::Backdrop::Clear),
+            progress,
+        ),
+        (Kind::Image, t) if tools::is_target(t) => tools::run(input, t),
         // ---- photos
         (Kind::Image, t) if image::is_target(t) => {
-            let img = image::open(input)?;
+            let img = image::apply_default_resize(image::open(input)?);
             one("_converted", image::ext_for(t), &|out| {
                 image::encode(&img, t, out)
             })
@@ -258,6 +298,19 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         (Kind::Image, "pdf") => pdf::from_images(&[input.to_path_buf()], progress),
         // ---- PDF -> one image per page, or its text / an editable document
         (Kind::Pdf, t) if image::is_target(t) => pdf::to_images(input, t, progress),
+        // Editable Word rebuilt from the PDF's layout (not LibreOffice text boxes).
+        (Kind::Pdf, "docx") => one("_converted", "docx", &|out| pdf_word::convert(input, out)),
+        // PDF tables -> real spreadsheets.
+        (Kind::Pdf, "xlsx") => one("_converted", "xlsx", &|out| pdf_word::to_xlsx(input, out)),
+        (Kind::Pdf, "csv") => Ok(Produced {
+            outputs: pdf_word::to_csv(input)?,
+            pages: 0,
+            note: None,
+        }),
+        // Text with paragraphs, headings and tables from the same layout engine.
+        (Kind::Pdf, t @ ("txt" | "md" | "html")) => {
+            one("_converted", t, &|out| pdf_word::to_text(input, t, out))
+        }
         (Kind::Pdf, t) if docs::is_target(t) && t != "pdf" => {
             one("_converted", t, &|out| docs::convert(input, t, out))
         }
@@ -270,7 +323,16 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         (Kind::Office, t)
             if spreadsheet && (table_target || matches!(t, "md" | "html" | "txt")) =>
         {
-            one("_converted", t, &|out| data::convert(input, t, out))
+            // Every sheet, not just the first.
+            Ok(Produced {
+                outputs: data::convert_workbook(input, t)?,
+                pages: 0,
+                note: None,
+            })
+        }
+        // ---- Word -> Markdown/HTML/text, read natively (clean output)
+        (Kind::Office, t @ ("md" | "html" | "txt")) if kind::ext(input) == "docx" => {
+            one("_converted", t, &|out| docx_read::convert(input, t, out))
         }
         // ---- Word / PowerPoint / ODF -> documents
         (Kind::Office, t) if docs::is_target(t) => {
@@ -283,6 +345,23 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         (Kind::Data, t) if office::supports(t) => {
             one("_converted", t, &|out| table_document(input, t, out))
         }
+        // ---- Markdown -> Word natively; other rich formats via that Word file
+        (Kind::Doc, "docx") if is_markdown(input) => {
+            one("_converted", "docx", &|out| md_word::convert(input, out))
+        }
+        (Kind::Doc, t @ ("pdf" | "odt" | "rtf" | "epub")) if is_markdown(input) => {
+            one("_converted", t, &|out| {
+                let dir = temp::TempDir::new("md")?;
+                let stem = input
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "notes".into());
+                let staged = output::reserve_named(dir.path(), &stem, "docx")?;
+                md_word::convert(input, &staged)?;
+                let docx = staged.keep();
+                office::convert(&docx, t, out)
+            })
+        }
         // ---- Markdown tables are data too
         (Kind::Doc, t) if table_target && data::reads(input) => {
             one("_converted", t, &|out| data::convert(input, t, out))
@@ -292,6 +371,10 @@ pub fn convert_one(input: &Path, target: &str, progress: ProgressFn) -> Result<P
         }
         _ => bail!(unsupported(input, target)),
     }
+}
+
+fn is_markdown(path: &Path) -> bool {
+    matches!(kind::ext(path).as_str(), "md" | "markdown")
 }
 
 fn is_spreadsheet(path: &Path) -> bool {
@@ -324,6 +407,35 @@ fn unsupported(input: &Path, target: &str) -> String {
         format!(".{ext} files")
     };
     format!("can't turn {from} into {}", target.to_uppercase())
+}
+
+/// "scan 2" < "scan 10": digit runs compare as numbers, text ignores case.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    fn chunks(s: &str) -> Vec<(bool, String)> {
+        let mut out: Vec<(bool, String)> = Vec::new();
+        for c in s.chars() {
+            let digit = c.is_ascii_digit();
+            match out.last_mut() {
+                Some((d, t)) if *d == digit => t.push(c),
+                _ => out.push((digit, c.to_string())),
+            }
+        }
+        out
+    }
+    let (ca, cb) = (chunks(a), chunks(b));
+    for (x, y) in ca.iter().zip(&cb) {
+        let ord = match (x.0, y.0) {
+            (true, true) => {
+                let (nx, ny) = (x.1.trim_start_matches('0'), y.1.trim_start_matches('0'));
+                nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
+            }
+            _ => x.1.to_lowercase().cmp(&y.1.to_lowercase()),
+        };
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    ca.len().cmp(&cb.len())
 }
 
 fn display_name(path: &Path) -> String {
@@ -389,6 +501,13 @@ mod tests {
     }
 
     fn noop(_: u32, _: u32, _: &'static str) {}
+
+    #[test]
+    fn sorts_names_naturally() {
+        let mut v = vec!["scan 10.jpg", "Scan 2.jpg", "scan 1.jpg", "a.jpg"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, ["a.jpg", "scan 1.jpg", "Scan 2.jpg", "scan 10.jpg"]);
+    }
 
     #[test]
     fn data_chain_csv_to_excel_to_json() {

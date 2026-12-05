@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { RingNavigator, type NavSnapshot } from "../rings/navigator";
-import type { Item, RingId } from "../rings/rings";
+import { directRingEnabled, type Item, type RingId } from "../rings/rings";
 import { compressEstimate, optionKeyDown } from "../shared/api";
 import { commonKind } from "../shared/fileKinds";
 
@@ -72,7 +72,8 @@ export function useRingDrag(onDrop: (paths: string[], item: Item) => void): Ring
       setState((s) => ({ ...s, nav: snap }));
     };
 
-    const startRing = (): RingId => (alt.current ? "compress" : (commonKind(paths.current) ?? "lobby"));
+    const startRing = (): RingId =>
+      alt.current ? "compress" : directRingEnabled() ? "direct" : (commonKind(paths.current) ?? "lobby");
 
     const close = () => {
       window.clearInterval(poll);

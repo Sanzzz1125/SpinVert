@@ -5,7 +5,15 @@ use std::{
     fs::{File, OpenOptions},
     io,
     path::{Path, PathBuf},
+    sync::RwLock,
 };
+
+/// Settings > Save to Downloads. None = next to the original.
+static DEFAULT_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+pub fn set_default_dir(dir: Option<PathBuf>) {
+    *DEFAULT_DIR.write().unwrap_or_else(|e| e.into_inner()) = dir;
+}
 
 /// A reserved output file. Created empty and exclusively, so parallel workers
 /// can never pick the same name. Deleted on drop unless `keep()` is called.
@@ -44,6 +52,12 @@ impl Drop for Output {
 pub fn reserve(input: &Path, dir: Option<&Path>, suffix: &str, ext: &str) -> io::Result<Output> {
     let dir = dir
         .map(Path::to_path_buf)
+        .or_else(|| {
+            DEFAULT_DIR
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+        })
         .or_else(|| input.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let stem = input

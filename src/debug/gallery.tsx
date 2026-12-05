@@ -25,7 +25,7 @@ const cases: [string, ReturnType<typeof stateAfter> | null][] = [
   ["Idle", null],
   ["Lobby", stateAfter("lobby", [])],
     ["Photo ring, PNG", stateAfter("lobby", ["photo", "png"])],
-  ["Photo tools", stateAfter("lobby", ["photo", "photo-tools", "upscale"])],
+  ["Photo tools", stateAfter("lobby", ["photo", "photo-tools", "square"])],
   ["Office (smart start)", stateAfter("office", ["docx"])],
   ["Video tools", stateAfter("video", ["video-tools", "extract-audio"])],
   ["Music", stateAfter("music", ["flac"])],
@@ -62,16 +62,24 @@ function Tile({ title, snap }: { title: string; snap: ReturnType<typeof stateAft
           {snap && <span className="core-sub">{compress ? "−85% of 4.2 MB" : "3 files · hold ⌥"}</span>}
         </div>
       </div>
-      <figcaption style={{ font: "12px system-ui", textAlign: "center", opacity: 0.7 }}>{title}</figcaption>
+      {!HERO && (
+        <figcaption style={{ font: "12px system-ui", textAlign: "center", opacity: 0.7 }}>{title}</figcaption>
+      )}
     </figure>
   );
 }
 
-document.body.style.cssText =
-  "margin:0;padding:16px;background:linear-gradient(135deg,#7aa7d9,#c9a4d8 50%,#f3c69b);min-height:100vh";
+// ?hero renders the README image: four states, no captions.
+const HERO = new URLSearchParams(location.search).has("hero");
+const HERO_CASES = ["Lobby", "Photo ring, PNG", "⌥ Compress, Strong", "Video tools"];
+const shown = HERO ? cases.filter(([t]) => HERO_CASES.includes(t)) : cases;
+
+document.body.style.cssText = HERO
+  ? "margin:0;padding:16px 10px;background:linear-gradient(120deg,#1d2b64 0%,#4b3c8f 45%,#c06c84 80%,#f8b195 100%);min-height:100vh"
+  : "margin:0;padding:16px;background:linear-gradient(135deg,#7aa7d9,#c9a4d8 50%,#f3c69b);min-height:100vh";
 createRoot(document.getElementById("root")!).render(
-  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 320px)", gap: 8 }}>
-    {cases.map(([t, s]) => (
+  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 320px)", gap: HERO ? 10 : 8 }}>
+    {shown.map(([t, s]) => (
       <Tile key={t} title={t} snap={s} />
     ))}
   </div>,

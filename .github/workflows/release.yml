@@ -1,0 +1,60 @@
+# Builds installers for macOS (Apple silicon + Intel), Windows and Linux when
+# a tag like v0.1.0 is pushed, and publishes them with a signed latest.json
+# for the in-app updater. Secrets: TAURI_SIGNING_PRIVATE_KEY (contents of
+# ~/.tauri/spinvert.key) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty).
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri, key: "${{ matrix.target }}" }
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf cmake
+      - run: npm ci
+      - name: Fetch PDFium and ffmpeg for the target
+        shell: bash
+        run: |
+          case "${{ matrix.target }}" in
+            aarch64-apple-darwin) P=mac-arm64 ;;
+            x86_64-apple-darwin) P=mac-x64 ;;
+            x86_64-pc-windows-msvc) P=win-x64 ;;
+            x86_64-unknown-linux-gnu) P=linux-x64 ;;
+          esac
+          node scripts/fetch-pdfium.mjs $P
+          node scripts/fetch-ffmpeg.mjs ${{ matrix.target }}
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          # Keep machine paths out of the shipped binary.
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=spinvert --remap-path-prefix=${{ runner.temp }}=tmp
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Spinvert ${{ github.ref_name }}
+          releaseBody: See the assets below. macOS builds are unsigned; see the README to open them the first time.
+          releaseDraft: true # stays private until you click Publish on GitHub
+          includeUpdaterJson: true
+          args: --target ${{ matrix.target }} --config '{"bundle":{"createUpdaterArtifacts":true},"build":{"beforeBuildCommand":"npm run build"}}'

@@ -203,7 +203,12 @@ body,
   text-align: center;
 }
 
+.core.prompt .core-title {
+  color: var(--accent);
+}
+
 .core.done,
-.core.failed {
+.core.failed,
+.core.prompt {
   cursor: pointer;
 }
