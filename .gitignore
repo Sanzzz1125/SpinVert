@@ -1,0 +1,19 @@
+# Dependencies and builds
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Downloaded at build time (PDFium, ffmpeg, ONNX Runtime, models)
+src-tauri/resources/
+src-tauri/binaries/
+
+# Private planning docs
+/Spinvert Blueprint.pdf
+
+# OS / editor
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea/

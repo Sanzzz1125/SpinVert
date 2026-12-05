@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-native-glass"
+description = "Enables the native_glass command without any pre-configured scope."
+commands.allow = ["native_glass"]
+
+[[permission]]
+identifier = "deny-native-glass"
+description = "Denies the native_glass command without any pre-configured scope."
+commands.deny = ["native_glass"]
