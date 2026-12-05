@@ -8,7 +8,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(platform::panel_plugin())
         .plugin(platform::shortcut::plugin())
-        .invoke_handler(tauri::generate_handler![platform::glass::native_glass])
+        .invoke_handler(tauri::generate_handler![
+            platform::glass::native_glass,
+            platform::set_ring_open
+        ])
         .setup(|app| {
             // A desktop accessory: no Dock icon, lives in the menu bar tray.
             #[cfg(target_os = "macos")]

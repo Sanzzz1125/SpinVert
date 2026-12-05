@@ -12,6 +12,20 @@ pub const MAIN_WINDOW: &str = "main";
 
 /// Diameter of the glass core in CSS px (see CLAUDE.md, ring geometry).
 pub const CORE_DIAMETER: f64 = 120.0;
+/// Core scale while a drag is over the window; matches src/rings/rings.ts.
+pub const CORE_DRAG_SCALE: f64 = 0.86;
+
+/// The ring opened or closed: keep the whole window hit-testable while it is
+/// open, and shrink the native glass in step with the CSS core.
+#[tauri::command]
+pub fn set_ring_open(window: tauri::WebviewWindow, open: bool) {
+    passthrough::HOLD_OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
+    if open {
+        // Stop ignoring the mouse right away rather than on the next poll.
+        let _ = window.set_ignore_cursor_events(false);
+    }
+    glass::set_scale(&window, if open { CORE_DRAG_SCALE } else { 1.0 });
+}
 
 /// Registers the NSPanel manager on macOS; a no-op plugin elsewhere.
 pub fn panel_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {

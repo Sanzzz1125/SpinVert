@@ -29,14 +29,39 @@ pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
 #[cfg(not(target_os = "macos"))]
 pub fn install<R: Runtime>(_window: &WebviewWindow<R>) {}
 
+/// Animate the glass to `scale` x its resting size, in step with the CSS core.
+#[cfg(target_os = "macos")]
+pub fn set_scale<R: Runtime>(window: &WebviewWindow<R>, scale: f64) {
+    let _ = window.run_on_main_thread(move || unsafe { mac::set_scale(scale) });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn set_scale<R: Runtime>(_window: &WebviewWindow<R>, _scale: f64) {}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use objc2::{
         msg_send,
         rc::{Allocated, Retained},
-        runtime::{AnyClass, AnyObject, Bool},
+        runtime::{AnyClass, AnyObject, Bool, MessageReceiver},
+        sel,
     };
     use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use std::cell::RefCell;
+
+    /// Duration and curve match `.core` in src/app/app.css (180ms ease-out).
+    const ANIMATION_SECS: f64 = 0.18;
+
+    struct Glass {
+        view: Retained<AnyObject>,
+        center: NSPoint,
+        diameter: f64,
+    }
+
+    thread_local! {
+        // AppKit objects live on the main thread only.
+        static GLASS: RefCell<Option<Glass>> = const { RefCell::new(None) };
+    }
 
     const NS_WINDOW_BELOW: isize = -1;
     const MATERIAL_HUD_WINDOW: isize = 13;
@@ -65,6 +90,8 @@ mod mac {
             ),
             NSSize::new(diameter, diameter),
         );
+        // CoreAnimation clamps the radius to half the side, so one radius
+        // keeps the view circular at every size during the shrink animation.
         let radius = diameter / 2.0;
 
         let glass = if let Some(cls) = AnyClass::get(c"NSGlassEffectView") {
@@ -98,7 +125,54 @@ mod mac {
                 relativeTo: webview
             ];
         }
+        let center = NSPoint::new(
+            frame.origin.x + diameter / 2.0,
+            frame.origin.y + diameter / 2.0,
+        );
+        GLASS.with_borrow_mut(|g| {
+            *g = Some(Glass {
+                view: glass,
+                center,
+                diameter,
+            })
+        });
         true
+    }
+
+    /// # Safety
+    /// Must run on the main thread.
+    pub unsafe fn set_scale(scale: f64) {
+        GLASS.with_borrow(|g| {
+            let Some(g) = g else { return };
+            let d = g.diameter * scale;
+            let frame = NSRect::new(
+                NSPoint::new(g.center.x - d / 2.0, g.center.y - d / 2.0),
+                NSSize::new(d, d),
+            );
+            let (Some(ctx_cls), Some(curve_cls)) = (
+                AnyClass::get(c"NSAnimationContext"),
+                AnyClass::get(c"CAMediaTimingFunction"),
+            ) else {
+                let _: () = unsafe { msg_send![&*g.view, setFrame: frame] };
+                return;
+            };
+            unsafe {
+                let _: () = msg_send![ctx_cls, beginGrouping];
+                let ctx: Retained<AnyObject> = msg_send![ctx_cls, currentContext];
+                let _: () = msg_send![&*ctx, setDuration: ANIMATION_SECS];
+                // `functionWithControlPoints::::` has unnamed selector parts,
+                // which msg_send! cannot spell. Autoreleased; retained by ctx.
+                let curve: *mut AnyObject = MessageReceiver::send_message(
+                    curve_cls,
+                    sel!(functionWithControlPoints::::),
+                    (0.22f32, 1.0f32, 0.36f32, 1.0f32),
+                );
+                let _: () = msg_send![&*ctx, setTimingFunction: curve];
+                let animator: Retained<AnyObject> = msg_send![&*g.view, animator];
+                let _: () = msg_send![&*animator, setFrame: frame];
+                let _: () = msg_send![ctx_cls, endGrouping];
+            }
+        });
     }
 
     unsafe fn new_view(cls: &AnyClass, frame: NSRect) -> Retained<AnyObject> {

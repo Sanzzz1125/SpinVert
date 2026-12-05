@@ -1,0 +1,59 @@
+// Dev-only: renders ring states side by side to review the visuals in a
+// normal browser. Open http://localhost:1420/src/debug/gallery.html
+import { createRoot } from "react-dom/client";
+import { Ring } from "../rings/Ring";
+import { RingNavigator } from "../rings/navigator";
+import { CENTER, LABEL_RADIUS, isTarget, sliceAngle } from "../rings/rings";
+import type { RingId } from "../rings/rings";
+import "../app/app.css";
+import "../rings/ring.css";
+
+/** Build a navigator state by "moving" through slice ids. */
+function stateAfter(start: RingId, path: string[]) {
+  const nav = new RingNavigator(start);
+  let t = 0;
+  for (const id of path) {
+    const view = nav.snapshot().view;
+    const i = view.ring.items.findIndex((x) => x.id === id);
+    const a = sliceAngle(view, i);
+    nav.move(CENTER + Math.cos(a) * LABEL_RADIUS, CENTER + Math.sin(a) * LABEL_RADIUS, (t += 50));
+  }
+  return nav.snapshot();
+}
+
+const cases: [string, ReturnType<typeof stateAfter> | null][] = [
+  ["Idle", null],
+  ["Lobby", stateAfter("lobby", [])],
+    ["Photo ring, PNG", stateAfter("lobby", ["photo", "png"])],
+  ["Photo tools", stateAfter("lobby", ["photo", "photo-tools", "upscale"])],
+  ["Office (smart start)", stateAfter("office", ["docx"])],
+  ["Video tools", stateAfter("video", ["video-tools", "extract-audio"])],
+  ["Music", stateAfter("music", ["flac"])],
+];
+
+function Tile({ title, snap }: { title: string; snap: ReturnType<typeof stateAfter> | null }) {
+  const hovered = snap && snap.hovered !== null ? snap.view.ring.items[snap.hovered] : undefined;
+  const label = !snap ? "Drop" : isTarget(hovered) ? `→ ${hovered.label.replace("\n", " ")}` : snap.view.ring.name;
+  return (
+    <figure style={{ margin: 0 }}>
+      <div className="stage" style={{ width: 320, height: 320 }}>
+        {snap && <Ring view={snap.view} hovered={snap.hovered} />}
+        <div className={snap ? "core dragging" : "core"}>
+          <span className="core-title">{label}</span>
+          {snap && <span className="core-sub">3 files</span>}
+        </div>
+      </div>
+      <figcaption style={{ font: "12px system-ui", textAlign: "center", opacity: 0.7 }}>{title}</figcaption>
+    </figure>
+  );
+}
+
+document.body.style.cssText =
+  "margin:0;padding:16px;background:linear-gradient(135deg,#7aa7d9,#c9a4d8 50%,#f3c69b);min-height:100vh";
+createRoot(document.getElementById("root")!).render(
+  <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 320px)", gap: 8 }}>
+    {cases.map(([t, s]) => (
+      <Tile key={t} title={t} snap={s} />
+    ))}
+  </div>,
+);

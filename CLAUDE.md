@@ -50,9 +50,13 @@ Window 320x320 transparent, decorations false, shadow false, always on top.
 Stage 300px. Core 120px (scales to 0.86 while dragging). Dead zone = 60*0.86.
 Ring inner = dead zone + 6, outer = 118. Segment gap 3px, corner radius 7px,
 hovered slice pops out 5px. Slice angle = 2PI/n, first slice at -PI/2.
-Hit test: drag position -> CSS point (verify per OS whether Tauri gives
-physical or logical px; log it with VITE_DEBUG_DROP=1) -> distance + angle
-from centre -> slice index.
+Hit test: drag position -> CSS point -> distance + angle from centre -> slice
+index. Tauri's drag position is typed PhysicalPosition but wry passes raw
+values: macOS (points) and Linux (GTK) are already CSS px; only Windows
+(WebView2, ScreenToClient) is device px and must be divided by devicePixelRatio.
+VITE_DEBUG_DROP=1 draws the computed point and logs distance/angle.
+Smart start: if every dropped file is one kind, open that ring directly.
+Ring gallery for visual review: http://localhost:1420/src/debug/gallery.html
 
 ## Platform notes
 - macOS glass: CSS backdrop-filter cannot blur the desktop. A native
@@ -75,8 +79,8 @@ from centre -> slice index.
   Linux AppImage/deb/rpm. Updater signed with minisign.
 
 ## Build phases (commit after each)
-0 Shell: glass circle, tray, shortcut, click-through        <- in progress
-1 Ring menu + drag-drop hit-testing
+0 Shell: glass circle, tray, shortcut, click-through        <- done
+1 Ring menu + drag-drop hit-testing                         <- done
 2 Rust pipeline + image formats + PDF
 3 Office and data via LibreOffice/calamine
 4 Video/audio via ffmpeg sidecar

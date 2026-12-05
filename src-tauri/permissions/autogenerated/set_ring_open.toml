@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-ring-open"
+description = "Enables the set_ring_open command without any pre-configured scope."
+commands.allow = ["set_ring_open"]
+
+[[permission]]
+identifier = "deny-set-ring-open"
+description = "Denies the set_ring_open command without any pre-configured scope."
+commands.deny = ["set_ring_open"]
