@@ -1,5 +1,6 @@
 //! OS integration: window chrome, tray, global shortcut, native glass.
 
+pub mod codec;
 pub mod glass;
 pub mod passthrough;
 pub mod shortcut;

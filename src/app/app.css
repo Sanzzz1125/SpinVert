@@ -13,6 +13,10 @@
   --core-text: rgba(20, 20, 24, 0.86);
   --core-text-shadow: rgba(255, 255, 255, 0.5);
 
+  --accent: #3a78ff;
+  --ok: #12a160;
+  --bad: #e5484d;
+
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -27,6 +31,9 @@
     --core-shade: rgba(0, 0, 0, 0.35);
     --core-text: rgba(255, 255, 255, 0.92);
     --core-text-shadow: rgba(0, 0, 0, 0.45);
+    --accent: #5b8eff;
+    --ok: #3ddc97;
+    --bad: #ff6b6f;
   }
 }
 
@@ -135,4 +142,68 @@ body,
   border-radius: 50%;
   background: #ff2d55;
   pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- progress */
+
+.progress {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: -75px 0 0 -75px;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.progress-track,
+.progress-bar {
+  fill: none;
+  stroke-width: 4;
+}
+
+.progress-track {
+  stroke: var(--core-border);
+}
+
+.progress-bar {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transition: stroke-dashoffset 220ms var(--ease-out);
+}
+
+.progress-bar.spinning {
+  transition: none;
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+.core.done .core-title {
+  color: var(--ok);
+}
+
+.core.failed .core-title {
+  color: var(--bad);
+}
+
+.core.failed .core-sub {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.core.done,
+.core.failed {
+  cursor: pointer;
 }

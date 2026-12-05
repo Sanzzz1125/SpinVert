@@ -1,43 +1,63 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Ring } from "../rings/Ring";
 import { isTarget, type Item } from "../rings/rings";
+import { ProgressArc } from "./ProgressArc";
+import { doneSummary, useConversion } from "./useConversion";
 import { useRingDrag } from "./useRingDrag";
 import { useWindowDrag } from "./useWindowDrag";
 
-/** How long the "→ PNG" confirmation stays in the core after a drop. */
-const FLASH_MS = 1600;
+const plain = (label: string) => label.replace("\n", " ");
+const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 
 export function App() {
-  const [flash, setFlash] = useState<{ label: string; count: number } | null>(null);
-  const flashTimer = useRef<number | undefined>(undefined);
+  const { job, start, dismiss } = useConversion();
 
-  const onDrop = useCallback((paths: string[], item: Item) => {
-    // Phase 2 replaces this with convert_batch.
-    console.log("[spinvert] convert", { paths, format: item.id });
-    setFlash({ label: item.label.replace("\n", " "), count: paths.length });
-    window.clearTimeout(flashTimer.current);
-    flashTimer.current = window.setTimeout(() => setFlash(null), FLASH_MS);
-  }, []);
-  useEffect(() => () => window.clearTimeout(flashTimer.current), []);
-
+  const onDrop = useCallback(
+    (paths: string[], item: Item) => start(paths, item.id, plain(item.label)),
+    [start],
+  );
   const { nav, fileCount } = useRingDrag(onDrop);
-  const drag = useWindowDrag(useCallback(() => {}, []));
+
+  const onClick = useCallback(() => {
+    if (job.phase === "done") {
+      void revealItemInDir(job.result.outputs[0]);
+      dismiss();
+    } else if (job.phase === "failed") {
+      dismiss();
+    }
+  }, [job, dismiss]);
+  const drag = useWindowDrag(onClick);
 
   let title = "Drop";
   let sub: string | null = null;
+  let tooltip: string | undefined;
+  let state = "";
   if (nav) {
     const hovered = nav.hovered === null ? undefined : nav.view.ring.items[nav.hovered];
-    title = isTarget(hovered) ? `→ ${hovered.label.replace("\n", " ")}` : nav.view.ring.name;
-    sub = fileCount === 1 ? "1 file" : `${fileCount} files`;
-  } else if (flash) {
-    title = `→ ${flash.label}`;
-    sub = flash.count === 1 ? "1 file" : `${flash.count} files`;
+    title = isTarget(hovered) ? `→ ${plain(hovered.label)}` : nav.view.ring.name;
+    sub = files(fileCount);
+  } else if (job.phase === "working") {
+    title = `→ ${job.label}`;
+    sub = job.detail ?? files(job.count);
+    state = "working";
+  } else if (job.phase === "done") {
+    title = "Done ✓";
+    sub = doneSummary(job.result);
+    tooltip = job.result.errors.map((e) => e.message).join("\n") || "Click to show in folder";
+    state = "done";
+  } else if (job.phase === "failed") {
+    title = "Couldn't convert";
+    sub = job.message;
+    tooltip = job.message;
+    state = "failed";
   }
 
   return (
     <main className="stage">
       {nav && <Ring view={nav.view} hovered={nav.hovered} />}
-      <div className={nav ? "core dragging" : "core"} {...drag}>
+      {!nav && job.phase === "working" && <ProgressArc value={job.progress} />}
+      <div className={["core", nav && "dragging", state].filter(Boolean).join(" ")} title={tooltip} {...drag}>
         <span className={title.length > 10 ? "core-title long" : "core-title"}>{title}</span>
         {sub && <span className="core-sub">{sub}</span>}
       </div>

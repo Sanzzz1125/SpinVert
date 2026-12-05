@@ -2,12 +2,15 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "The main glass circle window.",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "opener:default",
+    "opener:allow-reveal-item-in-dir",
     "allow-native-glass",
-    "allow-set-ring-open"
+    "allow-set-ring-open",
+    "allow-convert-batch"
   ]
 }

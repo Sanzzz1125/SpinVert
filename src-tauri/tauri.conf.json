@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "app.spinvert.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "node scripts/fetch-pdfium.mjs && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "node scripts/fetch-pdfium.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -53,6 +53,9 @@
     ],
     "macOS": {
       "minimumSystemVersion": "11.0"
+    },
+    "resources": {
+      "resources/pdfium/": "pdfium/"
     }
   }
 }
