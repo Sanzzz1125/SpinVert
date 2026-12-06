@@ -16,6 +16,8 @@ use super::CORE_DIAMETER;
 pub static HOLD_OPEN: AtomicBool = AtomicBool::new(false);
 
 const TICK: Duration = Duration::from_millis(33);
+/// Extra sleep per tick while the circle is hidden (about 4 checks a second).
+const HIDDEN_TICK: Duration = Duration::from_millis(220);
 /// Extra CSS px around the core that still counts as "on the circle".
 const MARGIN: f64 = 4.0;
 
@@ -31,6 +33,11 @@ pub fn start<R: Runtime>(window: &WebviewWindow<R>) {
             let mut ignoring = false;
             loop {
                 thread::sleep(TICK);
+                // Hidden circle: nothing to hit-test, so barely wake up.
+                if !window.is_visible().unwrap_or(true) {
+                    thread::sleep(HIDDEN_TICK);
+                    continue;
+                }
                 let inside =
                     HOLD_OPEN.load(Ordering::Relaxed) || cursor_on_circle(&window).unwrap_or(true);
                 if ignoring == inside {

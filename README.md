@@ -81,7 +81,7 @@ Download the latest installer from **[Releases](https://github.com/Sanzzz1125/sp
 | Show / hide | **⌘⇧K / Ctrl+Shift+K**, from anywhere |
 | Move the circle | Drag it |
 | Favourites | **⌘, / Ctrl+,** opens the **Ring Workshop**: build a ring of your favourite formats that opens the moment you drop |
-| Undo, recent files, settings | The orbit icon in the menu bar / system tray |
+| Undo, recent files, settings | The Spinvert icon in the menu bar / system tray |
 
 The first time you use **upscale**, **transcription** or (on Windows/Linux) **background removal**, Spinvert asks before downloading the AI model it needs (5 to 190 MB). After that it works offline.
 

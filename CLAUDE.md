@@ -91,8 +91,8 @@ Ring gallery for visual review: http://localhost:1420/src/debug/gallery.html
 9 CI, release builds, updater, Homebrew cask, README         <- done (GitHub: Sanzzz1125/spinvert)
 Quality pass 1 <- done: PDF->Word/MD/HTML/TXT layout engine (pdf_word.rs),
   natural page order, 4:4:4 JPEG for graphics, album art kept, CSV
-  separator/encoding sniffing, one file per spreadsheet sheet, Orbit icons
-  (scripts/make-icons.mjs).
+  separator/encoding sniffing, one file per spreadsheet sheet, new icons
+  (scripts/make-icons.mjs; graphite ring icon).
 Quality pass 2 <- done: native DOCX->MD/HTML/TXT (docx_read.rs), native
   MD->DOCX (md_word.rs; MD->PDF/ODT/RTF/EPUB go through it), PDF->XLSX/CSV,
   PDF compress for ICC images, MOV/MKV->MP4 stream copy + HDR tone-map,

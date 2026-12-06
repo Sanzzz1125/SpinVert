@@ -90,6 +90,7 @@ pub fn run() {
             // Never leave LibreOffice or ffmpeg running after Spinvert quits.
             if let tauri::RunEvent::Exit = event {
                 convert::process::kill_all();
+                convert::transcribe::unload();
             }
         });
 }

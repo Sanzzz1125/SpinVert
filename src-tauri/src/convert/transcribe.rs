@@ -103,6 +103,12 @@ fn decode(input: &Path) -> Result<Vec<f32>> {
 /// Standard/Accurate setting, otherwise kept warm between files.
 static CTX: Mutex<Option<(&'static str, WhisperContext)>> = Mutex::new(None);
 
+/// Free the speech model before the app exits: Metal (Apple GPU) aborts at
+/// process exit if a model is still loaded.
+pub fn unload() {
+    *CTX.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 fn with_context<R>(f: impl FnOnce(&WhisperContext) -> Result<R>) -> Result<R> {
     let model = models::speech_model();
     let mut guard = CTX.lock().unwrap_or_else(|e| e.into_inner());
@@ -151,8 +157,9 @@ fn recognize_with(
     params.set_split_on_word(true);
     let vad = models::path(&models::VAD);
     if let Some(vad) = vad.to_str() {
-        params.enable_vad(true);
+        // Order matters: whisper-rs requires the model path before enabling VAD.
         params.set_vad_model_path(Some(vad));
+        params.enable_vad(true);
     }
     // whisper.cpp reports progress from its own thread; a scoped poller
     // forwards it, so no borrowed callback has to outlive this function.
@@ -435,5 +442,33 @@ mod tests {
         assert!(is_noise("[Music]"));
         assert!(is_noise("(applause)"));
         assert!(!is_noise("Thanks (really)."));
+    }
+
+    /// SPINVERT_WAV=<16 kHz mono f32 wav> SPINVERT_MODELS=<models dir>:
+    /// runs Whisper + VAD without ffmpeg and prints the segments.
+    #[test]
+    #[ignore = "needs downloaded models and a sample"]
+    fn recognizes_sample_wav() {
+        let (Ok(wav), Ok(dir)) = (
+            std::env::var("SPINVERT_WAV"),
+            std::env::var("SPINVERT_MODELS"),
+        ) else {
+            return;
+        };
+        models::set_dir(dir.into());
+        let bytes = std::fs::read(wav).unwrap();
+        let data = bytes.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let samples: Vec<f32> = bytes[data..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let segs = recognize(&samples, &|_| {}).unwrap();
+        for s in &segs {
+            println!("[{:.1}-{:.1}] {}", s.start, s.end, s.text);
+        }
+        unload();
+        assert!(!segs.is_empty());
     }
 }

@@ -48,6 +48,8 @@ jobs:
         env:
           # Keep machine paths out of the shipped binary.
           RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=spinvert --remap-path-prefix=${{ runner.temp }}=tmp
+          CFLAGS: ${{ runner.os != 'Windows' && format('-ffile-prefix-map={0}=spinvert', github.workspace) || '' }}
+          CXXFLAGS: ${{ runner.os != 'Windows' && format('-ffile-prefix-map={0}=spinvert', github.workspace) || '' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

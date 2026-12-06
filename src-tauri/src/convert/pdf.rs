@@ -36,6 +36,7 @@ pub fn set_library_dirs(dirs: Vec<PathBuf>) {
 fn pdfium() -> Result<&'static Pdfium> {
     PDFIUM
         .get_or_init(|| {
+            #[cfg_attr(not(debug_assertions), allow(unused_mut))]
             let mut dirs = LIBRARY_DIRS.get().cloned().unwrap_or_default();
             #[cfg(debug_assertions)]
             dirs.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/pdfium"));

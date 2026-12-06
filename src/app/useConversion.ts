@@ -25,6 +25,10 @@ export function useConversion() {
     const finish = (next: Job) => {
       if (id !== run.current) return;
       setJob(next);
+      // The circle only has room for a few words; the toast shows the whole reason.
+      if (next.phase === "failed") {
+        void showToast({ title: `Couldn't convert to ${label}`, detail: next.message, reveal: null, ok: false });
+      }
       timer.current = window.setTimeout(() => {
         if (id === run.current) setJob({ phase: "idle" });
       }, RESULT_MS);

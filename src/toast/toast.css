@@ -73,6 +73,13 @@ html, body, #root {
 }
 .toast-title { font-size: 13px; font-weight: 600; }
 .toast-detail { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+/* Errors may be long: allow two lines. */
+.warn .toast-detail {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
 .toast-show {
   flex: none;
   border: 0;
