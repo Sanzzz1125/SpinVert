@@ -23,6 +23,7 @@ impl TempDir {
                 .wrapping_add(n ^ attempt.rotate_left(17));
             let dir = std::env::temp_dir()
                 .join(format!("spinvert-{tag}-{}-{salt:016x}", std::process::id()));
+            #[cfg_attr(not(unix), allow(unused_mut))]
             let mut builder = std::fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
